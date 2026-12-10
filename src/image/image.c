@@ -22,7 +22,8 @@ uint32_t capy_image_codec_features(void) {
          CAPY_IMAGE_FEATURE_PER_CALL_LIMITS | CAPY_IMAGE_FEATURE_DETECT |
          CAPY_IMAGE_FEATURE_GENERIC_DECODE | CAPY_IMAGE_FEATURE_METADATA |
          CAPY_IMAGE_FEATURE_QOI_DECODE | CAPY_IMAGE_FEATURE_STRERROR |
-         CAPY_IMAGE_FEATURE_FORMAT_NAME | CAPY_IMAGE_FEATURE_ICO_DECODE;
+         CAPY_IMAGE_FEATURE_FORMAT_NAME | CAPY_IMAGE_FEATURE_ICO_DECODE |
+         CAPY_IMAGE_FEATURE_GIF_DECODE;
 }
 
 /* Short ASCII name for a detected format. All enum values listed (no
@@ -42,6 +43,8 @@ const char *capy_image_format_name(enum capy_image_format format) {
     return "QOI";
   case CAPY_IMAGE_FORMAT_ICO:
     return "ICO";
+  case CAPY_IMAGE_FORMAT_GIF:
+    return "GIF";
   }
   return "unknown";
 }

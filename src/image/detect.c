@@ -55,6 +55,12 @@ int capy_image_detect_memory(const uint8_t *data, size_t size,
     *out_format = CAPY_IMAGE_FORMAT_ICO;
     return CAPY_IMAGE_OK;
   }
+  if (size >= 6u && data[0] == 'G' && data[1] == 'I' && data[2] == 'F' &&
+      data[3] == '8' && (data[4] == '7' || data[4] == '9') &&
+      data[5] == 'a') {
+    *out_format = CAPY_IMAGE_FORMAT_GIF;
+    return CAPY_IMAGE_OK;
+  }
   return CAPY_IMAGE_ERR_UNSUPPORTED_FORMAT;
 }
 
@@ -83,6 +89,8 @@ int capy_image_decode_memory(const uint8_t *data, size_t size,
     case CAPY_IMAGE_FORMAT_ICO:
       return capy_ico_decode_memory_limited(data, size, allocator, inflater,
                                            limits, out);
+    case CAPY_IMAGE_FORMAT_GIF:
+      return capy_gif_decode_memory_limited(data, size, allocator, limits, out);
     default:
       capy_detect_rgba32_reset(out);
       return CAPY_IMAGE_ERR_UNSUPPORTED_FORMAT;

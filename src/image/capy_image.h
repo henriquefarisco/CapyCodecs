@@ -21,6 +21,7 @@
 #define CAPY_IMAGE_FEATURE_STRERROR 0x00000800u
 #define CAPY_IMAGE_FEATURE_FORMAT_NAME 0x00001000u
 #define CAPY_IMAGE_FEATURE_ICO_DECODE 0x00002000u
+#define CAPY_IMAGE_FEATURE_GIF_DECODE 0x00004000u
 
 enum capy_image_error {
   CAPY_IMAGE_OK = 0,
@@ -39,7 +40,8 @@ enum capy_image_format {
   CAPY_IMAGE_FORMAT_PNG = 2,
   CAPY_IMAGE_FORMAT_JPEG = 3,
   CAPY_IMAGE_FORMAT_QOI = 4,
-  CAPY_IMAGE_FORMAT_ICO = 5
+  CAPY_IMAGE_FORMAT_ICO = 5,
+  CAPY_IMAGE_FORMAT_GIF = 6
 };
 
 typedef void *(*capy_image_alloc_fn)(size_t size, void *user_data);
@@ -122,6 +124,13 @@ int capy_ico_decode_memory(const uint8_t *data, size_t size,
 int capy_ico_decode_memory_limited(const uint8_t *data, size_t size,
                                    const struct capy_image_allocator *allocator,
                                    const struct capy_image_inflater *inflater,
+                                   const struct capy_image_limits *limits,
+                                   struct capy_image_rgba32 *out);
+int capy_gif_decode_memory(const uint8_t *data, size_t size,
+                           const struct capy_image_allocator *allocator,
+                           struct capy_image_rgba32 *out);
+int capy_gif_decode_memory_limited(const uint8_t *data, size_t size,
+                                   const struct capy_image_allocator *allocator,
                                    const struct capy_image_limits *limits,
                                    struct capy_image_rgba32 *out);
 int capy_image_detect_memory(const uint8_t *data, size_t size,
