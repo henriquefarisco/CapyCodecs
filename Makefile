@@ -3,13 +3,17 @@ CFLAGS ?= -std=c11 -Wall -Wextra -Werror -pedantic -O2 -g
 CPPFLAGS ?=
 LDFLAGS ?=
 BUILD_DIR := build
-SRC := src/image/image.c src/image/bmp_decode.c src/image/png_decode.c src/image/jpeg_decode.c src/image/detect.c src/image/metadata.c src/image/qoi_decode.c src/image/ico_decode.c
+SRC := src/image/image.c src/image/bmp_decode.c src/image/png_decode.c src/image/jpeg_decode.c src/image/detect.c src/image/metadata.c src/image/qoi_decode.c src/image/ico_decode.c src/image/gif_decode.c
 include src/audio/sources.mk
+include src/video/sources.mk
 SRC_AUDIO := $(addprefix src/audio/,$(CAPY_AUDIO_SOURCE_NAMES))
-TEST_SRC := tests/image/test_image_contracts.c tests/image/test_image_common.c tests/image/test_image_abi.c tests/image/test_image_lifecycle.c tests/image/test_bmp.c tests/image/test_png.c tests/image/test_jpeg.c tests/image/test_golden.c tests/image/test_negative.c tests/image/test_alloc_failures.c tests/image/test_inflater_failures.c tests/image/test_limits.c tests/image/test_detect.c tests/image/test_metadata.c tests/image/test_qoi.c tests/image/test_ico.c
+SRC_VIDEO := $(addprefix src/video/,$(CAPY_VIDEO_SOURCE_NAMES))
+TEST_SRC := tests/image/test_image_contracts.c tests/image/test_image_common.c tests/image/test_image_abi.c tests/image/test_image_lifecycle.c tests/image/test_bmp.c tests/image/test_png.c tests/image/test_jpeg.c tests/image/test_golden.c tests/image/test_negative.c tests/image/test_alloc_failures.c tests/image/test_inflater_failures.c tests/image/test_limits.c tests/image/test_detect.c tests/image/test_metadata.c tests/image/test_qoi.c tests/image/test_ico.c tests/image/test_gif.c
 TEST_BIN := $(BUILD_DIR)/test_image_contracts
 AUDIO_TEST_SRC := tests/audio/test_audio_contracts.c
 AUDIO_TEST_BIN := $(BUILD_DIR)/test_audio_contracts
+VIDEO_TEST_SRC := tests/video/test_video_contracts.c
+VIDEO_TEST_BIN := $(BUILD_DIR)/test_video_contracts
 OGG_SRC := src/audio/ogg_reader.c
 OGG_TEST_SRC := tests/audio/test_ogg_reader.c
 OGG_TEST_BIN := $(BUILD_DIR)/test_ogg_reader
@@ -80,6 +84,10 @@ $(TEST_BIN): $(SRC) $(TEST_SRC) tests/image/test_image_common.h tests/fixtures/i
 
 $(AUDIO_TEST_BIN): $(SRC_AUDIO) $(AUDIO_TEST_SRC) src/audio/capy_audio.h | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/audio $(SRC_AUDIO) $(AUDIO_TEST_SRC) $(LDFLAGS) -o $@
+	chmod 755 $@
+
+$(VIDEO_TEST_BIN): $(SRC) $(SRC_VIDEO) $(VIDEO_TEST_SRC) src/video/capy_video.h | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/image -Isrc/video $(SRC) $(SRC_VIDEO) $(VIDEO_TEST_SRC) $(LDFLAGS) -o $@
 	chmod 755 $@
 
 $(OGG_TEST_BIN): $(OGG_SRC) $(OGG_TEST_SRC) src/audio/ogg_reader.h src/audio/capy_audio.h | $(BUILD_DIR)
@@ -156,9 +164,10 @@ $(VORBIS_AUDIO_PACKET_TEST_BIN): $(VORBIS_SRC) $(VORBIS_HEADERS) tests/audio/tes
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/audio $(VORBIS_SRC) tests/audio/test_vorbis_audio_packet.c $(LDFLAGS) -o $@
 	chmod 755 $@
 
-test: $(TEST_BIN) $(AUDIO_TEST_BIN) $(OGG_TEST_BIN) $(VORBIS_TEST_BIN) $(BOOK_TEST_BIN) $(SETUP_TEST_BIN) $(HUFFMAN_TEST_BIN) $(VQ_TEST_BIN) $(FLOOR1_TEST_BIN) $(FLOOR_PACKET_TEST_BIN) $(RESIDUE_TEST_BIN) $(COUPLING_TEST_BIN) $(FLOOR_GAIN_TEST_BIN) $(MAPPING_TEST_BIN) $(RESIDUE_DECODE_TEST_BIN) $(VORBIS_PACKET_TEST_BIN) $(VORBIS_WINDOW_TEST_BIN) $(VORBIS_MDCT_TEST_BIN) $(VORBIS_SYNTHESIS_TEST_BIN) $(VORBIS_AUDIO_PACKET_TEST_BIN)
+test: $(TEST_BIN) $(AUDIO_TEST_BIN) $(VIDEO_TEST_BIN) $(OGG_TEST_BIN) $(VORBIS_TEST_BIN) $(BOOK_TEST_BIN) $(SETUP_TEST_BIN) $(HUFFMAN_TEST_BIN) $(VQ_TEST_BIN) $(FLOOR1_TEST_BIN) $(FLOOR_PACKET_TEST_BIN) $(RESIDUE_TEST_BIN) $(COUPLING_TEST_BIN) $(FLOOR_GAIN_TEST_BIN) $(MAPPING_TEST_BIN) $(RESIDUE_DECODE_TEST_BIN) $(VORBIS_PACKET_TEST_BIN) $(VORBIS_WINDOW_TEST_BIN) $(VORBIS_MDCT_TEST_BIN) $(VORBIS_SYNTHESIS_TEST_BIN) $(VORBIS_AUDIO_PACKET_TEST_BIN)
 	$(TEST_BIN)
 	$(AUDIO_TEST_BIN)
+	$(VIDEO_TEST_BIN)
 	$(OGG_TEST_BIN)
 	$(VORBIS_TEST_BIN)
 	$(BOOK_TEST_BIN)
@@ -180,6 +189,7 @@ test: $(TEST_BIN) $(AUDIO_TEST_BIN) $(OGG_TEST_BIN) $(VORBIS_TEST_BIN) $(BOOK_TE
 
 lint:
 	$(CC) $(CPPFLAGS) $(CFLAGS) -fsyntax-only $(SRC) $(TEST_SRC)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/image -Isrc/video -fsyntax-only $(SRC_VIDEO) $(VIDEO_TEST_SRC)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/audio -fsyntax-only $(SRC_AUDIO) $(AUDIO_TEST_SRC)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/audio -fsyntax-only $(OGG_SRC) $(OGG_TEST_SRC)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/audio -fsyntax-only $(VORBIS_SRC) $(VORBIS_TEST_SRC)
@@ -200,14 +210,14 @@ lint:
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/audio -fsyntax-only tests/audio/test_vorbis_synthesis.c
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/audio -fsyntax-only tests/audio/test_vorbis_audio_packet.c
 	git -c core.whitespace=cr-at-eol diff --check
-	test "$$(tr -d '\r\n' < VERSION)" = "0.1.1"
+	test "$$(tr -d '\r\n' < VERSION)" = "0.2.0"
 
 security:
-	$(CC) $(CPPFLAGS) $(CFLAGS) -D_FORTIFY_SOURCE=2 -fstack-protector-strong -fPIE -fsyntax-only $(SRC) $(SRC_AUDIO) $(OGG_SRC) $(VORBIS_SRC)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/image -Isrc/video -D_FORTIFY_SOURCE=2 -fstack-protector-strong -fPIE -fsyntax-only $(SRC) $(SRC_VIDEO) $(SRC_AUDIO) $(OGG_SRC) $(VORBIS_SRC)
 
 version-check:
-	test "$$(tr -d '\r\n' < VERSION)" = "0.1.1"
-	grep -q "Version: 0.1.1" README.md
+	test "$$(tr -d '\r\n' < VERSION)" = "0.2.0"
+	grep -q "Version: 0.2.0" README.md
 
 validate: lint security test version-check
 

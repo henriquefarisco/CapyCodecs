@@ -36,5 +36,6 @@ int main(void) {
   test_ico_decode_bmp_32bpp_alpha();
   test_ico_decode_bmp_24bpp_and_mask();
   test_ico_negatives();
+  test_gif_decode();
   return test_failures == 0 ? 0 : 1;
 }

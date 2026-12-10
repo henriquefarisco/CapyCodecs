@@ -5,6 +5,16 @@ consumed by CapyOS via a future `gui/codecs/` adapter (image) and
 audio adapter (audio/video, Etapa 10). CapyCodecs modules must
 remain portable codec cores with no CapyOS kernel dependency.
 
+## Image & Video additions (`0.2.0`, 2026-12-10)
+
+- `capy-codec-image` v2 (`src/image/`) adds `CAPY_IMAGE_FORMAT_GIF` /
+  `CAPY_IMAGE_FEATURE_GIF_DECODE` (`capy_gif_decode_memory{,_limited}`) with
+  interlaced & transparent GIF87a/89a support.
+- `capy-codec-video` v1 (`src/video/capy_video.h`, `video_decode.c`) adds
+  freestanding, bounded multi-frame probing and frame decoding for
+  `CAPY_VIDEO_FORMAT_MJPEG`, `CAPY_VIDEO_FORMAT_AVI_MJPEG`,
+  `CAPY_VIDEO_FORMAT_Y4M`, and `CAPY_VIDEO_FORMAT_GIF_ANIM`.
+
 > **Note (2026-05-20):** This file is the authoritative compatibility
 > contract for CapyCodecs. A historical mirror exists at
 > `docs/10-contracts/compatibility.md` which may lag this file; when

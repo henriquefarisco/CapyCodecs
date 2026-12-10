@@ -281,6 +281,27 @@ static int capy_meta_ico(const uint8_t *data, size_t size,
   return CAPY_IMAGE_ERR_UNSUPPORTED_FORMAT;
 }
 
+static int capy_meta_gif(const uint8_t *data, size_t size,
+                         struct capy_image_metadata *m) {
+  uint32_t width;
+  uint32_t height;
+  if (size < 13u) {
+    return CAPY_IMAGE_ERR_TRUNCATED_DATA;
+  }
+  width = capy_meta_u16le(data + 6u);
+  height = capy_meta_u16le(data + 8u);
+  if (width == 0u || height == 0u) {
+    return CAPY_IMAGE_ERR_CORRUPT_DATA;
+  }
+  m->format = CAPY_IMAGE_FORMAT_GIF;
+  m->width = width;
+  m->height = height;
+  m->channels = 4u;
+  m->bits_per_channel = 8u;
+  m->has_alpha = 1u;
+  return CAPY_IMAGE_OK;
+}
+
 int capy_image_query_memory(const uint8_t *data, size_t size,
                             struct capy_image_metadata *out_meta) {
   enum capy_image_format format = CAPY_IMAGE_FORMAT_UNKNOWN;
@@ -309,6 +330,8 @@ int capy_image_query_memory(const uint8_t *data, size_t size,
       return capy_meta_qoi(data, size, out_meta);
     case CAPY_IMAGE_FORMAT_ICO:
       return capy_meta_ico(data, size, out_meta);
+    case CAPY_IMAGE_FORMAT_GIF:
+      return capy_meta_gif(data, size, out_meta);
     default:
       return CAPY_IMAGE_ERR_UNSUPPORTED_FORMAT;
   }
