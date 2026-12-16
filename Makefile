@@ -14,6 +14,8 @@ AUDIO_TEST_SRC := tests/audio/test_audio_contracts.c
 AUDIO_TEST_BIN := $(BUILD_DIR)/test_audio_contracts
 VIDEO_TEST_SRC := tests/video/test_video_contracts.c
 VIDEO_TEST_BIN := $(BUILD_DIR)/test_video_contracts
+VIDEO_H264_TEST_SRC := tests/video/test_video_h264_containers.c
+VIDEO_H264_TEST_BIN := $(BUILD_DIR)/test_video_h264_containers
 OGG_SRC := src/audio/ogg_reader.c
 OGG_TEST_SRC := tests/audio/test_ogg_reader.c
 OGG_TEST_BIN := $(BUILD_DIR)/test_ogg_reader
@@ -86,8 +88,12 @@ $(AUDIO_TEST_BIN): $(SRC_AUDIO) $(AUDIO_TEST_SRC) src/audio/capy_audio.h | $(BUI
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/audio $(SRC_AUDIO) $(AUDIO_TEST_SRC) $(LDFLAGS) -o $@
 	chmod 755 $@
 
-$(VIDEO_TEST_BIN): $(SRC) $(SRC_VIDEO) $(VIDEO_TEST_SRC) src/video/capy_video.h | $(BUILD_DIR)
+$(VIDEO_TEST_BIN): $(SRC) $(SRC_VIDEO) $(VIDEO_TEST_SRC) src/video/capy_video.h src/video/mp4_demux.h src/video/webm_demux.h src/video/h264_internal.h | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/image -Isrc/video $(SRC) $(SRC_VIDEO) $(VIDEO_TEST_SRC) $(LDFLAGS) -o $@
+	chmod 755 $@
+
+$(VIDEO_H264_TEST_BIN): $(SRC) $(SRC_VIDEO) $(VIDEO_H264_TEST_SRC) src/video/capy_video.h src/video/mp4_demux.h src/video/webm_demux.h src/video/h264_internal.h | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/image -Isrc/video $(SRC) $(SRC_VIDEO) $(VIDEO_H264_TEST_SRC) $(LDFLAGS) -o $@
 	chmod 755 $@
 
 $(OGG_TEST_BIN): $(OGG_SRC) $(OGG_TEST_SRC) src/audio/ogg_reader.h src/audio/capy_audio.h | $(BUILD_DIR)
@@ -164,10 +170,11 @@ $(VORBIS_AUDIO_PACKET_TEST_BIN): $(VORBIS_SRC) $(VORBIS_HEADERS) tests/audio/tes
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/audio $(VORBIS_SRC) tests/audio/test_vorbis_audio_packet.c $(LDFLAGS) -o $@
 	chmod 755 $@
 
-test: $(TEST_BIN) $(AUDIO_TEST_BIN) $(VIDEO_TEST_BIN) $(OGG_TEST_BIN) $(VORBIS_TEST_BIN) $(BOOK_TEST_BIN) $(SETUP_TEST_BIN) $(HUFFMAN_TEST_BIN) $(VQ_TEST_BIN) $(FLOOR1_TEST_BIN) $(FLOOR_PACKET_TEST_BIN) $(RESIDUE_TEST_BIN) $(COUPLING_TEST_BIN) $(FLOOR_GAIN_TEST_BIN) $(MAPPING_TEST_BIN) $(RESIDUE_DECODE_TEST_BIN) $(VORBIS_PACKET_TEST_BIN) $(VORBIS_WINDOW_TEST_BIN) $(VORBIS_MDCT_TEST_BIN) $(VORBIS_SYNTHESIS_TEST_BIN) $(VORBIS_AUDIO_PACKET_TEST_BIN)
+test: $(TEST_BIN) $(AUDIO_TEST_BIN) $(VIDEO_TEST_BIN) $(VIDEO_H264_TEST_BIN) $(OGG_TEST_BIN) $(VORBIS_TEST_BIN) $(BOOK_TEST_BIN) $(SETUP_TEST_BIN) $(HUFFMAN_TEST_BIN) $(VQ_TEST_BIN) $(FLOOR1_TEST_BIN) $(FLOOR_PACKET_TEST_BIN) $(RESIDUE_TEST_BIN) $(COUPLING_TEST_BIN) $(FLOOR_GAIN_TEST_BIN) $(MAPPING_TEST_BIN) $(RESIDUE_DECODE_TEST_BIN) $(VORBIS_PACKET_TEST_BIN) $(VORBIS_WINDOW_TEST_BIN) $(VORBIS_MDCT_TEST_BIN) $(VORBIS_SYNTHESIS_TEST_BIN) $(VORBIS_AUDIO_PACKET_TEST_BIN)
 	$(TEST_BIN)
 	$(AUDIO_TEST_BIN)
 	$(VIDEO_TEST_BIN)
+	$(VIDEO_H264_TEST_BIN)
 	$(OGG_TEST_BIN)
 	$(VORBIS_TEST_BIN)
 	$(BOOK_TEST_BIN)
@@ -190,6 +197,7 @@ test: $(TEST_BIN) $(AUDIO_TEST_BIN) $(VIDEO_TEST_BIN) $(OGG_TEST_BIN) $(VORBIS_T
 lint:
 	$(CC) $(CPPFLAGS) $(CFLAGS) -fsyntax-only $(SRC) $(TEST_SRC)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/image -Isrc/video -fsyntax-only $(SRC_VIDEO) $(VIDEO_TEST_SRC)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/image -Isrc/video -fsyntax-only $(VIDEO_H264_TEST_SRC)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/audio -fsyntax-only $(SRC_AUDIO) $(AUDIO_TEST_SRC)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/audio -fsyntax-only $(OGG_SRC) $(OGG_TEST_SRC)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/audio -fsyntax-only $(VORBIS_SRC) $(VORBIS_TEST_SRC)

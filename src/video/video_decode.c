@@ -1,4 +1,7 @@
 #include "capy_video.h"
+#include "h264_internal.h"
+#include "mp4_demux.h"
+#include "webm_demux.h"
 
 #define VID_GIF_LZW_MAX 4096u
 
@@ -76,6 +79,10 @@ const char *capy_video_format_name(enum capy_video_format format) {
     case CAPY_VIDEO_FORMAT_AVI_MJPEG: return "AVI-MJPEG";
     case CAPY_VIDEO_FORMAT_Y4M: return "Y4M";
     case CAPY_VIDEO_FORMAT_GIF_ANIM: return "GIF-ANIM";
+    case CAPY_VIDEO_FORMAT_MP4_H264: return "MP4-H264";
+    case CAPY_VIDEO_FORMAT_MP4_MJPEG: return "MP4-MJPEG";
+    case CAPY_VIDEO_FORMAT_ANNEXB_H264: return "H264-ANNEXB";
+    case CAPY_VIDEO_FORMAT_WEBM: return "WEBM";
   }
   return "unknown";
 }
@@ -155,6 +162,28 @@ int capy_video_detect_memory(const uint8_t *data, size_t size,
   if (size >= 6u && (vid_prefix(data, size, "GIF87a", 6u) ||
                      vid_prefix(data, size, "GIF89a", 6u))) {
     *out_format = CAPY_VIDEO_FORMAT_GIF_ANIM;
+    return CAPY_VIDEO_OK;
+  }
+  if (webm_detect_memory(data, size) == CAPY_VIDEO_OK) {
+    *out_format = CAPY_VIDEO_FORMAT_WEBM;
+    return CAPY_VIDEO_OK;
+  }
+  {
+    enum mp4_video_codec mc = MP4_CODEC_NONE;
+    if (mp4_detect_memory(data, size, &mc) == CAPY_VIDEO_OK) {
+      if (mc == MP4_CODEC_H264) {
+        *out_format = CAPY_VIDEO_FORMAT_MP4_H264;
+        return CAPY_VIDEO_OK;
+      }
+      if (mc == MP4_CODEC_MJPEG) {
+        *out_format = CAPY_VIDEO_FORMAT_MP4_MJPEG;
+        return CAPY_VIDEO_OK;
+      }
+      return CAPY_VIDEO_ERR_UNSUPPORTED_FORMAT;
+    }
+  }
+  if (h264_annexb_detect(data, size) == CAPY_VIDEO_OK) {
+    *out_format = CAPY_VIDEO_FORMAT_ANNEXB_H264;
     return CAPY_VIDEO_OK;
   }
   if (vid_find_mjpeg_start(data, size, 0u) != 0) {
@@ -576,6 +605,47 @@ int capy_video_probe_memory(const uint8_t *data, size_t size,
   if (fmt == CAPY_VIDEO_FORMAT_GIF_ANIM) {
     return vid_gif_walk(data, size, 0u, lim, 0, 0, out_info, 0);
   }
+  if (fmt == CAPY_VIDEO_FORMAT_MP4_H264 || fmt == CAPY_VIDEO_FORMAT_MP4_MJPEG) {
+    struct mp4_demux m;
+    rc = mp4_parse_memory(data, size, lim->max_frames, &m);
+    if (rc != CAPY_VIDEO_OK) return rc;
+    if (m.codec == MP4_CODEC_H264 && m.sps_count > 0u) {
+      struct h264_sps sps;
+      if (h264_parse_sps(data + m.sps[0].offset, m.sps[0].size, &sps) == CAPY_VIDEO_OK) {
+        m.width = sps.width;
+        m.height = sps.height;
+      }
+    }
+    if (m.width == 0u || m.height == 0u) return CAPY_VIDEO_ERR_CORRUPT_DATA;
+    if (m.width > lim->max_width || m.height > lim->max_height) {
+      return CAPY_VIDEO_ERR_RESOURCE_LIMIT;
+    }
+    out_info->width = m.width;
+    out_info->height = m.height;
+    out_info->fps_num = m.fps_num;
+    out_info->fps_den = m.fps_den;
+    out_info->frame_count = m.sample_count;
+    out_info->default_delay_ms = m.default_delay_ms;
+    return CAPY_VIDEO_OK;
+  }
+  if (fmt == CAPY_VIDEO_FORMAT_ANNEXB_H264) {
+    return h264_annexb_probe(data, size, lim, out_info);
+  }
+  if (fmt == CAPY_VIDEO_FORMAT_WEBM) {
+    struct webm_demux w;
+    rc = webm_parse_memory(data, size, lim->max_frames, &w);
+    if (rc != CAPY_VIDEO_OK) return rc;
+    if (w.width > lim->max_width || w.height > lim->max_height) {
+      return CAPY_VIDEO_ERR_RESOURCE_LIMIT;
+    }
+    out_info->width = w.width;
+    out_info->height = w.height;
+    out_info->fps_num = w.fps_num;
+    out_info->fps_den = w.fps_den;
+    out_info->frame_count = w.frame_count;
+    out_info->default_delay_ms = w.default_delay_ms;
+    return CAPY_VIDEO_OK;
+  }
   if (fmt == CAPY_VIDEO_FORMAT_MJPEG) {
     size_t pos = 0u;
     const uint8_t *first_jpg = 0;
@@ -676,6 +746,17 @@ int capy_video_decode_frame(const uint8_t *data, size_t size,
   if (fmt == CAPY_VIDEO_FORMAT_GIF_ANIM) {
     return vid_gif_walk(data, size, frame_index, lim, allocator, 1, 0, out_frame);
   }
+  if (fmt == CAPY_VIDEO_FORMAT_MP4_H264) {
+    struct mp4_demux m;
+    rc = mp4_parse_memory(data, size, lim->max_frames, &m);
+    if (rc != CAPY_VIDEO_OK) return rc;
+    return h264_mp4_decode_frame(data, size, &m, frame_index, allocator, lim,
+                                 out_frame);
+  }
+  if (fmt == CAPY_VIDEO_FORMAT_ANNEXB_H264) {
+    return h264_annexb_decode_frame(data, size, frame_index, allocator, lim,
+                                    out_frame);
+  }
 
   {
     const uint8_t *jpg = 0;
@@ -683,7 +764,28 @@ int capy_video_decode_frame(const uint8_t *data, size_t size,
     uint32_t delay_ms = 66u;
     struct capy_image_limits ilim;
     struct capy_image_rgba32 rgba;
-    if (fmt == CAPY_VIDEO_FORMAT_AVI_MJPEG) {
+    if (fmt == CAPY_VIDEO_FORMAT_MP4_MJPEG) {
+      struct mp4_demux m;
+      struct mp4_sample_info samp;
+      rc = mp4_parse_memory(data, size, lim->max_frames, &m);
+      if (rc != CAPY_VIDEO_OK) return rc;
+      rc = mp4_get_sample(data, size, &m, frame_index, &samp);
+      if (rc != CAPY_VIDEO_OK) return rc;
+      jpg = data + samp.offset;
+      jpg_len = samp.size;
+      delay_ms = samp.duration_ms;
+    } else if (fmt == CAPY_VIDEO_FORMAT_WEBM) {
+      struct webm_demux w;
+      struct webm_frame_info fi;
+      rc = webm_parse_memory(data, size, lim->max_frames, &w);
+      if (rc != CAPY_VIDEO_OK) return rc;
+      if (w.codec != WEBM_CODEC_MJPEG) return CAPY_VIDEO_ERR_UNSUPPORTED_FORMAT;
+      rc = webm_get_frame(data, size, &w, frame_index, &fi);
+      if (rc != CAPY_VIDEO_OK) return rc;
+      jpg = data + fi.offset;
+      jpg_len = fi.size;
+      delay_ms = fi.delay_ms;
+    } else if (fmt == CAPY_VIDEO_FORMAT_AVI_MJPEG) {
       uint32_t aw, ah, us, cnt;
       rc = vid_avi_walk(data, size, frame_index, lim->max_frames, &aw, &ah, &us,
                         &cnt, &jpg, &jpg_len);
