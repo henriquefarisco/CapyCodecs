@@ -77,8 +77,8 @@ void h264_intra4x4_pred(uint8_t *dst, uint32_t stride, int mode, int has_top,
         } else if (zvr == -1) {
           dst[(uint32_t)y * stride + (uint32_t)x] = avg3(l[0], tl, t[0]);
         } else { /* zvr == -2, -3 */
-          int k = y - 2 * x - 1;
-          dst[(uint32_t)y * stride + (uint32_t)x] = avg3(l[k - 1], l[k], l[k + 1]);
+          int k = 4 + zvr;
+          dst[(uint32_t)y * stride + (uint32_t)x] = avg3(p[k], p[k + 1], p[k + 2]);
         }
       }
     }
@@ -98,8 +98,8 @@ void h264_intra4x4_pred(uint8_t *dst, uint32_t stride, int mode, int has_top,
         } else if (zhd == -1) {
           dst[(uint32_t)y * stride + (uint32_t)x] = avg3(l[0], tl, t[0]);
         } else { /* zhd == -2, -3 */
-          int k = x - 2 * y - 1;
-          dst[(uint32_t)y * stride + (uint32_t)x] = avg3(t[k - 1], t[k], t[k + 1]);
+          int k = 4 - zhd;
+          dst[(uint32_t)y * stride + (uint32_t)x] = avg3(p[k - 2], p[k - 1], p[k]);
         }
       }
     }
@@ -358,6 +358,53 @@ void h264_mc_chroma(uint8_t *dst, uint32_t dst_stride, const uint8_t *ref,
   }
 }
 
+void h264_weight_uni(uint8_t *dst, uint32_t stride, int bw, int bh,
+                     int log2_denom, int32_t w, int32_t o) {
+  int x, y;
+  int32_t rnd = (log2_denom > 0) ? (1 << (log2_denom - 1)) : 0;
+  for (y = 0; y < bh; ++y) {
+    uint8_t *row = dst + (uint32_t)y * stride;
+    for (x = 0; x < bw; ++x) {
+      int32_t v = (log2_denom > 0)
+                      ? h264_asr((int32_t)row[x] * w + rnd, log2_denom) + o
+                      : (int32_t)row[x] * w + o;
+      row[x] = h264_clip_u8(v);
+    }
+  }
+}
+
+void h264_weight_bi(uint8_t *dst, uint32_t stride, const uint8_t *p0,
+                    const uint8_t *p1, uint32_t p_stride, int bw, int bh,
+                    int log2_denom, int32_t w0, int32_t o0, int32_t w1,
+                    int32_t o1, int implicit_mode) {
+  int x, y;
+  int sh = implicit_mode ? 6 : (log2_denom + 1);
+  int32_t rnd = implicit_mode ? 32 : (1 << log2_denom);
+  int32_t off = implicit_mode ? 0 : ((o0 + o1 + 1) >> 1);
+  for (y = 0; y < bh; ++y) {
+    uint8_t *dr = dst + (uint32_t)y * stride;
+    const uint8_t *r0 = p0 + (uint32_t)y * p_stride;
+    const uint8_t *r1 = p1 + (uint32_t)y * p_stride;
+    for (x = 0; x < bw; ++x) {
+      int32_t v = h264_asr((int32_t)r0[x] * w0 + (int32_t)r1[x] * w1 + rnd, sh) + off;
+      dr[x] = h264_clip_u8(v);
+    }
+  }
+}
+
+void h264_avg_bi(uint8_t *dst, uint32_t stride, const uint8_t *p0,
+                 const uint8_t *p1, uint32_t p_stride, int bw, int bh) {
+  int x, y;
+  for (y = 0; y < bh; ++y) {
+    uint8_t *dr = dst + (uint32_t)y * stride;
+    const uint8_t *r0 = p0 + (uint32_t)y * p_stride;
+    const uint8_t *r1 = p1 + (uint32_t)y * p_stride;
+    for (x = 0; x < bw; ++x) {
+      dr[x] = (uint8_t)(((uint32_t)r0[x] + (uint32_t)r1[x] + 1u) >> 1);
+    }
+  }
+}
+
 /* ITU-T H.264 Tables 8-16 & 8-17: Deblocking filter alpha, beta, tc0 */
 static const uint8_t k_db_alpha[52] = {
     0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,4,4,5,6,7,8,9,10,12,13,15,17,20,22,25,28,
@@ -456,11 +503,19 @@ static int calc_bs(const struct h264_mb_state *mb_p,
   {
     int p8 = ((blk_p >> 3) << 1) | ((blk_p & 2) >> 1);
     int q8 = ((blk_q >> 3) << 1) | ((blk_q & 2) >> 1);
-    if (mb_p->ref_idx[p8] != mb_q->ref_idx[q8] ||
-        iabs32((int32_t)mb_p->mv_x[blk_p] - (int32_t)mb_q->mv_x[blk_q]) >= 4 ||
-        iabs32((int32_t)mb_p->mv_y[blk_p] - (int32_t)mb_q->mv_y[blk_q]) >= 4) {
-      return 1;
-    }
+    int pr0 = mb_p->ref_idx[0][p8], pr1 = mb_p->ref_idx[1][p8];
+    int qr0 = mb_q->ref_idx[0][q8], qr1 = mb_q->ref_idx[1][q8];
+    int same = (pr0 == qr0 && pr1 == qr1 &&
+                (pr0 < 0 || (iabs32((int32_t)mb_p->mv_x[0][blk_p] - (int32_t)mb_q->mv_x[0][blk_q]) < 4 &&
+                             iabs32((int32_t)mb_p->mv_y[0][blk_p] - (int32_t)mb_q->mv_y[0][blk_q]) < 4)) &&
+                (pr1 < 0 || (iabs32((int32_t)mb_p->mv_x[1][blk_p] - (int32_t)mb_q->mv_x[1][blk_q]) < 4 &&
+                             iabs32((int32_t)mb_p->mv_y[1][blk_p] - (int32_t)mb_q->mv_y[1][blk_q]) < 4)));
+    int swap = (pr0 == qr1 && pr1 == qr0 &&
+                (pr0 < 0 || (iabs32((int32_t)mb_p->mv_x[0][blk_p] - (int32_t)mb_q->mv_x[1][blk_q]) < 4 &&
+                             iabs32((int32_t)mb_p->mv_y[0][blk_p] - (int32_t)mb_q->mv_y[1][blk_q]) < 4)) &&
+                (pr1 < 0 || (iabs32((int32_t)mb_p->mv_x[1][blk_p] - (int32_t)mb_q->mv_x[0][blk_q]) < 4 &&
+                             iabs32((int32_t)mb_p->mv_y[1][blk_p] - (int32_t)mb_q->mv_y[0][blk_q]) < 4)));
+    if (!same && !swap) return 1;
   }
   return 0;
 }

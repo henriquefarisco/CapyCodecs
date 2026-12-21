@@ -827,3 +827,136 @@ int capy_video_decode_frame(const uint8_t *data, size_t size,
     return CAPY_VIDEO_OK;
   }
 }
+
+struct capy_video_session {
+  const uint8_t *data;
+  size_t size;
+  enum capy_video_format format;
+  struct capy_image_allocator allocator;
+  struct capy_video_limits limits;
+  struct capy_video_info info;
+  struct mp4_demux mp4;
+  struct h264_dec *h264;
+  uint32_t next_sample;
+  uint32_t output_index;
+  int flushing;
+};
+
+int capy_video_session_open(const uint8_t *data, size_t size,
+                            const struct capy_image_allocator *allocator,
+                            const struct capy_video_limits *limits,
+                            struct capy_video_info *out_info,
+                            struct capy_video_session **out_session) {
+  struct capy_video_session *s;
+  struct capy_video_info info;
+  struct capy_video_limits def_lim;
+  const struct capy_video_limits *lim;
+  int rc;
+  if (!data || !allocator || !allocator->alloc || !out_session)
+    return CAPY_VIDEO_ERR_INVALID_ARGUMENT;
+  *out_session = 0;
+  capy_video_default_limits(&def_lim);
+  lim = limits ? limits : &def_lim;
+  rc = capy_video_probe_memory(data, size, lim, &info);
+  if (rc != CAPY_VIDEO_OK) return rc;
+  s = (struct capy_video_session *)allocator->alloc(sizeof(*s), allocator->user_data);
+  if (!s) return CAPY_VIDEO_ERR_OUT_OF_MEMORY;
+  s->data = data;
+  s->size = size;
+  s->format = info.format;
+  s->allocator = *allocator;
+  s->limits = *lim;
+  s->info = info;
+  s->h264 = 0;
+  s->next_sample = 0u;
+  s->output_index = 0u;
+  s->flushing = 0;
+  if (info.format == CAPY_VIDEO_FORMAT_MP4_H264) {
+    rc = mp4_parse_memory(data, size, lim->max_frames, &s->mp4);
+    if (rc != CAPY_VIDEO_OK) {
+      if (allocator->free) allocator->free(s, allocator->user_data);
+      return rc;
+    }
+    s->h264 = h264_session_create(data, size, &s->mp4, allocator);
+    if (!s->h264) {
+      if (allocator->free) allocator->free(s, allocator->user_data);
+      return CAPY_VIDEO_ERR_OUT_OF_MEMORY;
+    }
+  }
+  if (out_info) *out_info = info;
+  *out_session = s;
+  return CAPY_VIDEO_OK;
+}
+
+int capy_video_session_next_frame(struct capy_video_session *session,
+                                  struct capy_video_frame *out_frame) {
+  if (!session || !out_frame) return CAPY_VIDEO_ERR_INVALID_ARGUMENT;
+  vid_frame_reset(out_frame);
+  if (session->format == CAPY_VIDEO_FORMAT_MP4_H264 && session->h264) {
+    int got = 0, rc;
+    while (!got) {
+      if (session->next_sample < session->mp4.sample_count) {
+        rc = h264_session_decode_sample(session->h264, session->data,
+                                        session->size, &session->mp4,
+                                        session->next_sample++,
+                                        &session->allocator, &session->limits,
+                                        0, out_frame, &got);
+        if (rc != CAPY_VIDEO_OK) return rc;
+      } else {
+        rc = h264_session_decode_sample(session->h264, session->data,
+                                        session->size, &session->mp4, 0u,
+                                        &session->allocator, &session->limits,
+                                        1, out_frame, &got);
+        if (rc != CAPY_VIDEO_OK) return rc;
+        if (!got) return CAPY_VIDEO_ERR_EOF;
+      }
+    }
+    out_frame->index = session->output_index++;
+    return CAPY_VIDEO_OK;
+  }
+  if (session->output_index >= session->info.frame_count)
+    return CAPY_VIDEO_ERR_EOF;
+  {
+    int rc = capy_video_decode_frame(session->data, session->size,
+                                     session->output_index, &session->allocator,
+                                     &session->limits, out_frame);
+    if (rc == CAPY_VIDEO_OK) session->output_index++;
+    return rc;
+  }
+}
+
+int capy_video_session_seek(struct capy_video_session *session,
+                            uint32_t target_frame) {
+  if (!session) return CAPY_VIDEO_ERR_INVALID_ARGUMENT;
+  if (target_frame >= session->info.frame_count) target_frame = 0u;
+  if (session->format == CAPY_VIDEO_FORMAT_MP4_H264 && session->h264) {
+    uint32_t kf = mp4_find_keyframe(session->data, session->size,
+                                    &session->mp4, target_frame);
+    h264_session_reset(session->h264);
+    session->next_sample = kf;
+    session->output_index = target_frame;
+    while (kf < target_frame) {
+      struct capy_video_frame tmp;
+      int got = 0, rc;
+      rc = h264_session_decode_sample(session->h264, session->data,
+                                      session->size, &session->mp4,
+                                      session->next_sample++,
+                                      &session->allocator, &session->limits,
+                                      0, &tmp, &got);
+      if (rc != CAPY_VIDEO_OK) return rc;
+      if (got) { capy_video_frame_free(&tmp); kf++; }
+      if (session->next_sample >= session->mp4.sample_count) break;
+    }
+    return CAPY_VIDEO_OK;
+  }
+  session->output_index = target_frame;
+  return CAPY_VIDEO_OK;
+}
+
+void capy_video_session_close(struct capy_video_session *session) {
+  struct capy_image_allocator alloc;
+  if (!session) return;
+  alloc = session->allocator;
+  if (session->h264) h264_session_destroy(session->h264, &alloc);
+  if (alloc.free) alloc.free(session, alloc.user_data);
+}

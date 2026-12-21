@@ -73,4 +73,38 @@ int mp4_get_sample(const uint8_t *data, size_t size, const struct mp4_demux *m,
 uint32_t mp4_find_keyframe(const uint8_t *data, size_t size,
                            const struct mp4_demux *m, uint32_t target_index);
 
+/* Audio (mp4a / AAC-LC) demux support (including fMP4 moof/trun). */
+struct mp4_audio_demux {
+  uint32_t track_id;
+  uint32_t timescale;
+  uint64_t duration_ts;
+  uint32_t sample_rate;
+  uint16_t channels;
+  uint8_t object_type; /* 2 = AAC-LC, 5 = HE-AAC */
+  uint8_t sfreq_idx;
+  uint8_t chan_cfg;
+  uint32_t sample_count;
+  uint32_t moov_sample_count;
+  size_t stts_off;
+  size_t stts_len;
+  size_t stsc_off;
+  size_t stsc_len;
+  size_t stsz_off;
+  size_t stsz_len;
+  int stsz_is_stz2;
+  size_t stco_off;
+  size_t stco_len;
+  int stco_is_64;
+  uint32_t trex_default_dur;
+  uint32_t trex_default_size;
+  uint32_t trex_default_flags;
+  int has_fragments;
+};
+
+int mp4_parse_audio_memory(const uint8_t *data, size_t size,
+                           uint32_t max_samples, struct mp4_audio_demux *out);
+int mp4_get_audio_sample(const uint8_t *data, size_t size,
+                         const struct mp4_audio_demux *a, uint32_t index,
+                         struct mp4_sample_info *out);
+
 #endif /* CAPY_CODECS_MP4_DEMUX_H */

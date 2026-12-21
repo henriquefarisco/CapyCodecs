@@ -113,6 +113,26 @@ int h264_bs_read_aligned_bytes(struct h264_bs *bs, uint8_t *dst, size_t n) {
   return 1;
 }
 
+int h264_bs_next_rbsp_byte(struct h264_bs *bs, uint8_t *out) {
+  if (bs->bit_cnt >= 8) {
+    bs->bit_cnt -= 8;
+    *out = (uint8_t)((bs->bit_buf >> bs->bit_cnt) & 0xFFu);
+    return 1;
+  }
+  while (bs->byte_pos < bs->size) {
+    uint8_t b = bs->data[bs->byte_pos++];
+    if (bs->zero_cnt == 2u && b == 0x03u) {
+      bs->zero_cnt = 0u;
+      continue;
+    }
+    if (b == 0x00u) bs->zero_cnt++;
+    else bs->zero_cnt = 0u;
+    *out = b;
+    return 1;
+  }
+  return 0;
+}
+
 int h264_next_annexb_nal(const uint8_t *data, size_t size, size_t *pos,
                          const uint8_t **nal_out, size_t *nal_len_out) {
   while (*pos < size) {
@@ -312,7 +332,7 @@ int h264_parse_sps(const uint8_t *nal, size_t len, struct h264_sps *out) {
   out->frame_mbs_only = (uint8_t)h264_bs_read_u1(&bs);
   if (bs.error) return CAPY_VIDEO_ERR_CORRUPT_DATA;
   if (!out->frame_mbs_only) return CAPY_VIDEO_ERR_UNSUPPORTED_FORMAT;
-  (void)h264_bs_read_u1(&bs); /* direct_8x8_inference_flag */
+  out->direct_8x8_inference = (uint8_t)h264_bs_read_u1(&bs);
 
   if (h264_bs_read_u1(&bs)) { /* frame_cropping_flag */
     out->crop_left = h264_bs_read_ue(&bs);
@@ -354,7 +374,6 @@ int h264_parse_pps(const uint8_t *nal, size_t len, struct h264_pps *out) {
   out->sps_id = (uint8_t)sid;
   out->entropy_coding_mode = (uint8_t)h264_bs_read_u1(&bs);
   if (bs.error) return CAPY_VIDEO_ERR_CORRUPT_DATA;
-  if (out->entropy_coding_mode != 0u) return CAPY_VIDEO_ERR_UNSUPPORTED_FORMAT;
   out->bottom_field_pic_order_present = (uint8_t)h264_bs_read_u1(&bs);
   nsg = h264_bs_read_ue(&bs);
   if (bs.error) return CAPY_VIDEO_ERR_CORRUPT_DATA;
@@ -363,9 +382,9 @@ int h264_parse_pps(const uint8_t *nal, size_t len, struct h264_pps *out) {
   l1 = h264_bs_read_ue(&bs);
   if (bs.error || l0 > 31u || l1 > 31u) return CAPY_VIDEO_ERR_CORRUPT_DATA;
   out->num_ref_idx_l0_default_active = (uint8_t)(l0 + 1u);
+  out->num_ref_idx_l1_default_active = (uint8_t)(l1 + 1u);
   out->weighted_pred = (uint8_t)h264_bs_read_u1(&bs);
-  h264_bs_skip_bits(&bs, 2); /* weighted_bipred_idc */
-  if (out->weighted_pred != 0u) return CAPY_VIDEO_ERR_UNSUPPORTED_FORMAT;
+  out->weighted_bipred_idc = (uint8_t)h264_bs_read_bits(&bs, 2);
   qp = h264_bs_read_se(&bs);
   (void)h264_bs_read_se(&bs); /* pic_init_qs_minus26 */
   cqp = h264_bs_read_se(&bs);
@@ -374,6 +393,8 @@ int h264_parse_pps(const uint8_t *nal, size_t len, struct h264_pps *out) {
   }
   out->pic_init_qp_minus26 = (int8_t)qp;
   out->chroma_qp_index_offset = (int8_t)cqp;
+  out->second_chroma_qp_index_offset = (int8_t)cqp;
+  out->transform_8x8_mode_flag = 0u;
   out->deblocking_control_present = (uint8_t)h264_bs_read_u1(&bs);
   out->constrained_intra_pred = (uint8_t)h264_bs_read_u1(&bs);
   out->redundant_pic_cnt_present = (uint8_t)h264_bs_read_u1(&bs);
@@ -398,6 +419,76 @@ static const struct h264_sps *find_sps(const struct h264_sps *arr, uint32_t id) 
   return 0;
 }
 
+static void h264_parse_ref_reorder(struct h264_bs *bs, uint32_t frame_num,
+                                   uint32_t log2_max_fn, int *has_out,
+                                   uint32_t *pics_out, uint8_t *cnt_out) {
+  uint32_t pic_num = frame_num;
+  uint32_t max_fn = (uint32_t)1u << log2_max_fn;
+  int guard = 0;
+  *has_out = 1;
+  *cnt_out = 0u;
+  while (guard++ < 32 && !bs->error) {
+    uint32_t idc = h264_bs_read_ue(bs);
+    if (idc == 3u) break;
+    if (idc == 0u || idc == 1u) {
+      uint32_t diff = h264_bs_read_ue(bs) + 1u;
+      if (idc == 0u) pic_num = (pic_num + max_fn - (diff % max_fn)) % max_fn;
+      else pic_num = (pic_num + diff) % max_fn;
+      if (*cnt_out < H264_MAX_REFS) pics_out[(*cnt_out)++] = pic_num;
+    } else if (idc == 2u) {
+      (void)h264_bs_read_ue(bs);
+    } else {
+      bs->error = 1;
+      break;
+    }
+  }
+}
+
+static void h264_parse_pwt(struct h264_bs *bs, struct h264_slice_hdr *out,
+                           uint32_t chroma_idc) {
+  int list;
+  uint32_t i, lnum;
+  out->has_pwt = 1;
+  out->pwt.luma_log2_denom = (uint8_t)h264_bs_read_ue(bs);
+  out->pwt.chroma_log2_denom = chroma_idc ? (uint8_t)h264_bs_read_ue(bs) : 0u;
+  if (out->pwt.luma_log2_denom > 7u) out->pwt.luma_log2_denom = 7u;
+  if (out->pwt.chroma_log2_denom > 7u) out->pwt.chroma_log2_denom = 7u;
+  for (list = 0; list < (out->slice_type == H264_SLICE_B ? 2 : 1); ++list) {
+    lnum = list == 0 ? (uint32_t)out->num_ref_idx_l0_active
+                     : (uint32_t)out->num_ref_idx_l1_active;
+    for (i = 0u; i < lnum && !bs->error; ++i) {
+      int def_lw = 1 << out->pwt.luma_log2_denom;
+      int def_cw = 1 << out->pwt.chroma_log2_denom;
+      uint32_t lu = h264_bs_read_u1(bs);
+      int32_t lw = def_lw, lo = 0;
+      if (lu) {
+        lw = h264_bs_read_se(bs);
+        lo = h264_bs_read_se(bs);
+      }
+      if (i < H264_MAX_REFS) {
+        out->pwt.luma_used[list][i] = (uint8_t)lu;
+        out->pwt.luma_w[list][i] = (int8_t)h264_clip_i32(lw, -128, 127);
+        out->pwt.luma_o[list][i] = (int8_t)h264_clip_i32(lo, -128, 127);
+      }
+      if (chroma_idc) {
+        uint32_t cu = h264_bs_read_u1(bs);
+        int32_t cw0 = def_cw, co0 = 0, cw1 = def_cw, co1 = 0;
+        if (cu) {
+          cw0 = h264_bs_read_se(bs); co0 = h264_bs_read_se(bs);
+          cw1 = h264_bs_read_se(bs); co1 = h264_bs_read_se(bs);
+        }
+        if (i < H264_MAX_REFS) {
+          out->pwt.chroma_used[list][i] = (uint8_t)cu;
+          out->pwt.chroma_w[list][i][0] = (int8_t)h264_clip_i32(cw0, -128, 127);
+          out->pwt.chroma_o[list][i][0] = (int8_t)h264_clip_i32(co0, -128, 127);
+          out->pwt.chroma_w[list][i][1] = (int8_t)h264_clip_i32(cw1, -128, 127);
+          out->pwt.chroma_o[list][i][1] = (int8_t)h264_clip_i32(co1, -128, 127);
+        }
+      }
+    }
+  }
+}
+
 int h264_parse_slice_header(struct h264_bs *bs, uint8_t nal_hdr,
                             const struct h264_sps *sps_arr,
                             const struct h264_pps *pps_arr,
@@ -409,21 +500,20 @@ int h264_parse_slice_header(struct h264_bs *bs, uint8_t nal_hdr,
   const struct h264_sps *sps;
   int32_t qp_delta;
 
+  {
+    uint8_t *p = (uint8_t *)out;
+    size_t z;
+    for (z = 0u; z < sizeof(*out); ++z) p[z] = 0u;
+  }
   out->nal_ref_idc = (uint8_t)((nal_hdr >> 5) & 0x03u);
   out->nal_unit_type = (uint8_t)(nal_hdr & 0x1Fu);
-  out->has_mmco_reset = 0;
-  out->has_ref_reorder = 0;
-  out->reorder_count = 0u;
-  out->disable_deblocking_idc = 0u;
-  out->alpha_c0_offset = 0;
-  out->beta_offset = 0;
 
   out->first_mb_in_slice = h264_bs_read_ue(bs);
   stype = h264_bs_read_ue(bs);
   pid = h264_bs_read_ue(bs);
   if (bs->error || stype > 9u) return CAPY_VIDEO_ERR_CORRUPT_DATA;
   stype %= 5u;
-  if (stype != H264_SLICE_I && stype != H264_SLICE_P) {
+  if (stype != H264_SLICE_I && stype != H264_SLICE_P && stype != H264_SLICE_B) {
     return CAPY_VIDEO_ERR_UNSUPPORTED_FORMAT;
   }
   out->slice_type = (uint8_t)stype;
@@ -438,11 +528,9 @@ int h264_parse_slice_header(struct h264_bs *bs, uint8_t nal_hdr,
   out->frame_num = h264_bs_read_bits(bs, (int)sps->log2_max_frame_num);
   if (out->nal_unit_type == H264_NAL_IDR_SLICE) {
     out->idr_pic_id = h264_bs_read_ue(bs);
-  } else {
-    out->idr_pic_id = 0u;
   }
   if (sps->poc_type == 0u) {
-    (void)h264_bs_read_bits(bs, (int)sps->log2_max_poc_lsb);
+    out->poc_lsb = h264_bs_read_bits(bs, (int)sps->log2_max_poc_lsb);
     if (pps->bottom_field_pic_order_present) (void)h264_bs_read_se(bs);
   } else if (sps->poc_type == 1u && !sps->delta_pic_order_always_zero) {
     (void)h264_bs_read_se(bs);
@@ -450,36 +538,39 @@ int h264_parse_slice_header(struct h264_bs *bs, uint8_t nal_hdr,
   }
   if (pps->redundant_pic_cnt_present) (void)h264_bs_read_ue(bs);
 
+  if (out->slice_type == H264_SLICE_B) {
+    out->direct_spatial_mv_pred_flag = (uint8_t)h264_bs_read_u1(bs);
+  }
   out->num_ref_idx_l0_active = pps->num_ref_idx_l0_default_active;
-  if (out->slice_type == H264_SLICE_P) {
+  out->num_ref_idx_l1_active = pps->num_ref_idx_l1_default_active;
+  if (out->slice_type == H264_SLICE_P || out->slice_type == H264_SLICE_B) {
     if (h264_bs_read_u1(bs)) { /* num_ref_idx_active_override_flag */
-      uint32_t nref = h264_bs_read_ue(bs);
-      if (bs->error || nref > 31u) return CAPY_VIDEO_ERR_CORRUPT_DATA;
-      out->num_ref_idx_l0_active = (uint8_t)(nref + 1u);
-    }
-    /* ref_pic_list_modification */
-    if (h264_bs_read_u1(bs)) {
-      uint32_t pic_num = out->frame_num;
-      uint32_t max_fn = (uint32_t)1u << sps->log2_max_frame_num;
-      int guard = 0;
-      out->has_ref_reorder = 1;
-      while (guard++ < 32 && !bs->error) {
-        uint32_t idc = h264_bs_read_ue(bs);
-        if (idc == 3u) break;
-        if (idc == 0u || idc == 1u) {
-          uint32_t diff = h264_bs_read_ue(bs) + 1u;
-          if (idc == 0u) pic_num = (pic_num + max_fn - (diff % max_fn)) % max_fn;
-          else pic_num = (pic_num + diff) % max_fn;
-          if (out->reorder_count < H264_MAX_REFS) {
-            out->reorder_pic_num[out->reorder_count++] = pic_num;
-          }
-        } else if (idc == 2u) {
-          (void)h264_bs_read_ue(bs);
-        } else {
-          return CAPY_VIDEO_ERR_CORRUPT_DATA;
-        }
+      uint32_t n0 = h264_bs_read_ue(bs);
+      if (bs->error || n0 > 31u) return CAPY_VIDEO_ERR_CORRUPT_DATA;
+      out->num_ref_idx_l0_active = (uint8_t)(n0 + 1u);
+      if (out->slice_type == H264_SLICE_B) {
+        uint32_t n1 = h264_bs_read_ue(bs);
+        if (bs->error || n1 > 31u) return CAPY_VIDEO_ERR_CORRUPT_DATA;
+        out->num_ref_idx_l1_active = (uint8_t)(n1 + 1u);
       }
     }
+    if (h264_bs_read_u1(bs)) { /* ref_pic_list_modification_flag_l0 */
+      h264_parse_ref_reorder(bs, out->frame_num, sps->log2_max_frame_num,
+                             &out->has_ref_reorder, out->reorder_pic_num,
+                             &out->reorder_count);
+    }
+    if (out->slice_type == H264_SLICE_B && h264_bs_read_u1(bs)) {
+      h264_parse_ref_reorder(bs, out->frame_num, sps->log2_max_frame_num,
+                             &out->has_ref_reorder_l1, out->reorder_l1_pic_num,
+                             &out->reorder_l1_count);
+    }
+    if (bs->error) return CAPY_VIDEO_ERR_CORRUPT_DATA;
+  }
+
+  /* pred_weight_table */
+  if ((pps->weighted_pred && out->slice_type == H264_SLICE_P) ||
+      (pps->weighted_bipred_idc == 1u && out->slice_type == H264_SLICE_B)) {
+    h264_parse_pwt(bs, out, sps->chroma_format_idc);
   }
 
   /* dec_ref_pic_marking */
@@ -503,6 +594,12 @@ int h264_parse_slice_header(struct h264_bs *bs, uint8_t nal_hdr,
         }
       }
     }
+  }
+
+  if (pps->entropy_coding_mode && out->slice_type != H264_SLICE_I) {
+    uint32_t ci = h264_bs_read_ue(bs);
+    if (bs->error || ci > 2u) return CAPY_VIDEO_ERR_CORRUPT_DATA;
+    out->cabac_init_idc = (uint8_t)ci;
   }
 
   qp_delta = h264_bs_read_se(bs);

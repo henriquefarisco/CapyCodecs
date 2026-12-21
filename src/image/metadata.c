@@ -302,6 +302,52 @@ static int capy_meta_gif(const uint8_t *data, size_t size,
   return CAPY_IMAGE_OK;
 }
 
+static int capy_meta_webp(const uint8_t *data, size_t size,
+                          struct capy_image_metadata *m) {
+  size_t pos = 12u;
+  uint32_t w = 0u, h = 0u, has_alpha = 0u;
+  while (pos + 8u <= size) {
+    uint32_t csz = capy_meta_u32le(data + pos + 4u);
+    size_t pay = pos + 8u;
+    size_t step = 8u + (size_t)csz + ((csz & 1u) ? 1u : 0u);
+    if (csz > size - pay) return CAPY_IMAGE_ERR_TRUNCATED_DATA;
+    if (data[pos] == 'V' && data[pos + 1u] == 'P' && data[pos + 2u] == '8' &&
+        data[pos + 3u] == 'X' && csz >= 10u) {
+      has_alpha = (data[pay] & 0x10u) ? 1u : 0u;
+      w = 1u + ((uint32_t)data[pay + 4u] | ((uint32_t)data[pay + 5u] << 8) |
+                ((uint32_t)data[pay + 6u] << 16));
+      h = 1u + ((uint32_t)data[pay + 7u] | ((uint32_t)data[pay + 8u] << 8) |
+                ((uint32_t)data[pay + 9u] << 16));
+      break;
+    }
+    if (data[pos] == 'V' && data[pos + 1u] == 'P' && data[pos + 2u] == '8' &&
+        data[pos + 3u] == 'L' && csz >= 5u && data[pay] == 0x2Fu) {
+      uint32_t b = capy_meta_u32le(data + pay + 1u);
+      w = (b & 0x3FFFu) + 1u;
+      h = ((b >> 14) & 0x3FFFu) + 1u;
+      has_alpha = (b >> 28) & 1u;
+      break;
+    }
+    if (data[pos] == 'V' && data[pos + 1u] == 'P' && data[pos + 2u] == '8' &&
+        data[pos + 3u] == ' ' && csz >= 10u && data[pay + 3u] == 0x9Du &&
+        data[pay + 4u] == 0x01u && data[pay + 5u] == 0x2Au) {
+      w = (uint32_t)(capy_meta_u16le(data + pay + 6u) & 0x3FFFu);
+      h = (uint32_t)(capy_meta_u16le(data + pay + 8u) & 0x3FFFu);
+      break;
+    }
+    if (step == 0u || step > size - pos) break;
+    pos += step;
+  }
+  if (w == 0u || h == 0u) return CAPY_IMAGE_ERR_CORRUPT_DATA;
+  m->format = CAPY_IMAGE_FORMAT_WEBP;
+  m->width = w;
+  m->height = h;
+  m->channels = has_alpha ? 4u : 3u;
+  m->bits_per_channel = 8u;
+  m->has_alpha = has_alpha;
+  return CAPY_IMAGE_OK;
+}
+
 int capy_image_query_memory(const uint8_t *data, size_t size,
                             struct capy_image_metadata *out_meta) {
   enum capy_image_format format = CAPY_IMAGE_FORMAT_UNKNOWN;
@@ -332,6 +378,8 @@ int capy_image_query_memory(const uint8_t *data, size_t size,
       return capy_meta_ico(data, size, out_meta);
     case CAPY_IMAGE_FORMAT_GIF:
       return capy_meta_gif(data, size, out_meta);
+    case CAPY_IMAGE_FORMAT_WEBP:
+      return capy_meta_webp(data, size, out_meta);
     default:
       return CAPY_IMAGE_ERR_UNSUPPORTED_FORMAT;
   }
