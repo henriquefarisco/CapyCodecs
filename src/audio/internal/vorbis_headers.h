@@ -1,7 +1,7 @@
 #ifndef CAPY_VORBIS_HEADERS_H
 #define CAPY_VORBIS_HEADERS_H
 
-#include "capy_audio.h"
+#include "../capy_audio.h"
 
 /* Private packet-level parsers. No PCM capability or setup validation implied.
  * Caller supplies immutable packets and explicit limits. No retained pointers,

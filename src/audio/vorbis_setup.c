@@ -1,7 +1,7 @@
-#include "vorbis_setup.h"
-#include "vorbis_floor1_packet.h"
-#include "vorbis_mapping.h"
-#include "vorbis_huffman.h"
+#include "internal/vorbis_setup.h"
+#include "internal/vorbis_floor1_packet.h"
+#include "internal/vorbis_mapping.h"
+#include "internal/vorbis_huffman.h"
 #define R(n) capy_vorbis_bits_read(b, (n))
 static int bad(struct capy_vorbis_bits *b) {
   return b->error ? b->error : CAPY_AUDIO_ERR_CORRUPT_DATA;

@@ -1,8 +1,8 @@
 #define _POSIX_C_SOURCE 200809L
-#include "vorbis_floor1.h"
-#include "vorbis_vq.h"
-#include "vorbis_window.h"
-#include "vorbis_mdct.h"
+#include "internal/vorbis_floor1.h"
+#include "internal/vorbis_vq.h"
+#include "internal/vorbis_window.h"
+#include "internal/vorbis_mdct.h"
 #include <assert.h>
 #include <stdio.h>
 #include <time.h>

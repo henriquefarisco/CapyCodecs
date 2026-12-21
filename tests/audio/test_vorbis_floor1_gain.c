@@ -1,4 +1,4 @@
-#include "vorbis_floor1_gain.h"
+#include "internal/vorbis_floor1_gain.h"
 
 #include <assert.h>
 #include <math.h>

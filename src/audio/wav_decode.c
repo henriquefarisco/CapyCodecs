@@ -1,5 +1,5 @@
 #include "capy_audio.h"
-#include "vorbis_decode.h"
+#include "internal/vorbis_decode.h"
 
 struct capy_wav_view {
   struct capy_audio_metadata metadata;

@@ -1,4 +1,4 @@
-#include "vorbis_vq.h"
+#include "internal/vorbis_vq.h"
 #include <float.h>
 #ifdef __FAST_MATH__
 #error "Vorbis VQ requires finite range checks and gradual underflow; disable fast-math"

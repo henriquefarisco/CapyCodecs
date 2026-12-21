@@ -1,7 +1,7 @@
 #ifndef CAPY_CODECS_H264_INTERNAL_H
 #define CAPY_CODECS_H264_INTERNAL_H
 
-#include "capy_video.h"
+#include "../capy_video.h"
 #include "mp4_demux.h"
 
 #define H264_MAX_SPS 4u

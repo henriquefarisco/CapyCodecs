@@ -4,7 +4,7 @@
  * CapyOS adaptation: caller storage, freestanding trig generation, *
  * bounded validation and atomic output.                            *
  ********************************************************************/
-#include "vorbis_mdct.h"
+#include "internal/vorbis_mdct.h"
 
 #include <float.h>
 

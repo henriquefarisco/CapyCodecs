@@ -1,4 +1,4 @@
-#include "ogg_reader.h"
+#include "internal/ogg_reader.h"
 
 static uint32_t le32(const uint8_t *p) {
   return (uint32_t)p[0] | (uint32_t)p[1] << 8 |

@@ -1,4 +1,4 @@
-#include "vorbis_window.h"
+#include "internal/vorbis_window.h"
 
 #include <float.h>
 

@@ -1,4 +1,4 @@
-#include "vorbis_audio_packet.h"
+#include "internal/vorbis_audio_packet.h"
 
 #include <float.h>
 

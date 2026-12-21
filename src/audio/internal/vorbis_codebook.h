@@ -1,6 +1,6 @@
 #ifndef CAPY_VORBIS_CODEBOOK_H
 #define CAPY_VORBIS_CODEBOOK_H
-#include "capy_audio.h"
+#include "../capy_audio.h"
 
 /* Private setup primitives, not a complete setup validator or PCM decoder. */
 struct capy_vorbis_bits {
