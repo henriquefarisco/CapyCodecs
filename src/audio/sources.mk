@@ -5,4 +5,4 @@ CAPY_AUDIO_SOURCE_NAMES := audio.c wav_decode.c ogg_reader.c vorbis_decode.c vor
  vorbis_floor1_gain.c vorbis_mapping.c vorbis_residue_decode.c vorbis_packet.c \
  vorbis_window.c vorbis_mdct.c vorbis_synthesis.c vorbis_audio_packet.c
 # Browser/userland-only AAC-LC decoder (kept out of kernel capyos64.bin budget).
-CAPY_AUDIO_AAC_SRCS := aac_decode.c
+CAPY_AUDIO_AAC_SRCS := aac_decode.c aac_syntax.c

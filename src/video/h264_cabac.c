@@ -1,6 +1,6 @@
 /* ITU-T H.264 §9.3 CABAC arithmetic decoder (Main Profile). */
-#include "h264_cabac.h"
-#include "h264_cabac_tables.h"
+#include "internal/h264_cabac.h"
+#include "internal/h264_cabac_tables.h"
 
 /* ITU-T H.264 Table 8-13: 4x4 zig-zag scan */
 static const uint8_t k_cabac_zz4[16] = {

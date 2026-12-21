@@ -1,4 +1,4 @@
-#include "vorbis_coupling.h"
+#include "internal/vorbis_coupling.h"
 
 #include <assert.h>
 #include <math.h>

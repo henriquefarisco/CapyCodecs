@@ -1,6 +1,6 @@
-#include "vorbis_synthesis.h"
+#include "internal/vorbis_synthesis.h"
 
-#include "vorbis_coupling.h"
+#include "internal/vorbis_coupling.h"
 
 #include <float.h>
 

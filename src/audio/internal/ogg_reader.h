@@ -1,7 +1,7 @@
 #ifndef CAPY_OGG_READER_H
 #define CAPY_OGG_READER_H
 
-#include "capy_audio.h"
+#include "../capy_audio.h"
 
 /* Private development interface, not capy-codec-audio ABI. One complete,
  * immutable, single logical stream; no chaining/multiplexing or resync.

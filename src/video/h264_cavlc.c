@@ -1,4 +1,4 @@
-#include "h264_internal.h"
+#include "internal/h264_internal.h"
 
 struct cavlc_vlc {
   uint16_t code;

@@ -1,4 +1,4 @@
-#include "vorbis_packet.h"
+#include "internal/vorbis_packet.h"
 
 static int bad(struct capy_vorbis_bits *bits) {
   if (!bits->error) bits->error = CAPY_AUDIO_ERR_CORRUPT_DATA;

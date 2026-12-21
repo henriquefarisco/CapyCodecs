@@ -1,4 +1,4 @@
-#include "h264_internal.h"
+#include "internal/h264_internal.h"
 
 static uint8_t avg2(uint8_t a, uint8_t b) {
   return (uint8_t)(((uint32_t)a + (uint32_t)b + 1u) >> 1);

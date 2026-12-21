@@ -91,29 +91,62 @@ static int capy_meta_png(const uint8_t *data, size_t size,
   switch (color_type) {
     case 0u:
       channels = 1u;
+      if (bit_depth != 1u && bit_depth != 2u && bit_depth != 4u &&
+          bit_depth != 8u && bit_depth != 16u) {
+        return CAPY_IMAGE_ERR_UNSUPPORTED_FORMAT;
+      }
       break;
     case 2u:
       channels = 3u;
+      if (bit_depth != 8u && bit_depth != 16u) {
+        return CAPY_IMAGE_ERR_UNSUPPORTED_FORMAT;
+      }
+      break;
+    case 3u:
+      channels = 3u;
+      if (bit_depth != 1u && bit_depth != 2u && bit_depth != 4u &&
+          bit_depth != 8u) {
+        return CAPY_IMAGE_ERR_UNSUPPORTED_FORMAT;
+      }
       break;
     case 4u:
       channels = 2u;
+      if (bit_depth != 8u && bit_depth != 16u) {
+        return CAPY_IMAGE_ERR_UNSUPPORTED_FORMAT;
+      }
       break;
     case 6u:
       channels = 4u;
+      if (bit_depth != 8u && bit_depth != 16u) {
+        return CAPY_IMAGE_ERR_UNSUPPORTED_FORMAT;
+      }
       break;
     default:
       return CAPY_IMAGE_ERR_UNSUPPORTED_FORMAT;
   }
-  if (bit_depth != 8u) {
-    return CAPY_IMAGE_ERR_UNSUPPORTED_FORMAT;
+  {
+    size_t pos = 33u;
+    int has_trns = 0;
+    while (pos + 8u <= size) {
+      uint32_t clen = capy_meta_u32be(data + pos);
+      uint32_t ctype = capy_meta_u32be(data + pos + 4u);
+      pos += 8u;
+      if ((size_t)clen > size - pos || 4u > size - pos - clen) break;
+      if (ctype == 0x74524E53u) {
+        has_trns = 1;
+        break;
+      }
+      if (ctype == 0x49444154u || ctype == 0x49454E44u) break;
+      pos += (size_t)clen + 4u;
+    }
+    m->format = CAPY_IMAGE_FORMAT_PNG;
+    m->width = width;
+    m->height = height;
+    m->channels = (color_type == 3u && has_trns) ? 4u : channels;
+    m->bits_per_channel = bit_depth;
+    m->has_alpha = (color_type == 4u || color_type == 6u || has_trns) ? 1u : 0u;
+    return CAPY_IMAGE_OK;
   }
-  m->format = CAPY_IMAGE_FORMAT_PNG;
-  m->width = width;
-  m->height = height;
-  m->channels = channels;
-  m->bits_per_channel = bit_depth;
-  m->has_alpha = (color_type == 4u || color_type == 6u) ? 1u : 0u;
-  return CAPY_IMAGE_OK;
 }
 
 static int capy_meta_jpeg(const uint8_t *data, size_t size,
@@ -152,7 +185,7 @@ static int capy_meta_jpeg(const uint8_t *data, size_t size,
     }
     if (marker >= 0xC0u && marker <= 0xCFu && marker != 0xC4u &&
         marker != 0xC8u && marker != 0xCCu) {
-      if (marker != 0xC0u) {
+      if (marker != 0xC0u && marker != 0xC1u && marker != 0xC2u) {
         return CAPY_IMAGE_ERR_UNSUPPORTED_FORMAT;
       }
       if (seg_len < 8) {
@@ -165,8 +198,8 @@ static int capy_meta_jpeg(const uint8_t *data, size_t size,
         uint32_t width = (uint32_t)(((uint32_t)data[pos + 5u] << 8) |
                                     (uint32_t)data[pos + 6u]);
         uint8_t ncomp = data[pos + 7u];
-        if (precision != 8u || (ncomp != 1u && ncomp != 3u) || width == 0u ||
-            height == 0u) {
+        if (precision != 8u || (ncomp != 1u && ncomp != 3u && ncomp != 4u) ||
+            width == 0u || height == 0u) {
           return CAPY_IMAGE_ERR_CORRUPT_DATA;
         }
         m->format = CAPY_IMAGE_FORMAT_JPEG;

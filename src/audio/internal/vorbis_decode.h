@@ -1,6 +1,6 @@
 #ifndef CAPY_VORBIS_DECODE_H
 #define CAPY_VORBIS_DECODE_H
-#include "capy_audio.h"
+#include "../capy_audio.h"
 
 /* Internal integration implementation. No I/O or global allocator. Scratch and
  * entropy work are bounded independently of the public output limits. */

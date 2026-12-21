@@ -1,4 +1,4 @@
-#include "vorbis_residue.h"
+#include "internal/vorbis_residue.h"
 #include <float.h>
 #ifdef __FAST_MATH__
 #error "Vorbis residue requires finite checks; disable fast-math"

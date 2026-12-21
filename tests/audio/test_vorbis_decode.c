@@ -1,4 +1,4 @@
-#include "vorbis_decode.h"
+#include "internal/vorbis_decode.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>

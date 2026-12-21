@@ -1,4 +1,4 @@
-#include "vorbis_mapping.h"
+#include "internal/vorbis_mapping.h"
 
 #include <assert.h>
 #include <stdio.h>

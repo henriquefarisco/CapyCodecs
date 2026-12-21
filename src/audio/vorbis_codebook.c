@@ -1,4 +1,4 @@
-#include "vorbis_codebook.h"
+#include "internal/vorbis_codebook.h"
 
 int capy_vorbis_bits_init(struct capy_vorbis_bits *b, const uint8_t *data,
                           size_t size, size_t max_bytes) {

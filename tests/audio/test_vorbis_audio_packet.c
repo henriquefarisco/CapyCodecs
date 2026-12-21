@@ -1,5 +1,5 @@
-#include "vorbis_audio_packet.h"
-#include "vorbis_synthesis.h"
+#include "internal/vorbis_audio_packet.h"
+#include "internal/vorbis_synthesis.h"
 
 #include <assert.h>
 #include <stdio.h>

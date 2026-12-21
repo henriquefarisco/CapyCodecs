@@ -1,8 +1,8 @@
-#include "vorbis_decode.h"
-#include "ogg_reader.h"
-#include "vorbis_audio_packet.h"
-#include "vorbis_headers.h"
-#include "vorbis_synthesis.h"
+#include "internal/vorbis_decode.h"
+#include "internal/ogg_reader.h"
+#include "internal/vorbis_audio_packet.h"
+#include "internal/vorbis_headers.h"
+#include "internal/vorbis_synthesis.h"
 
 #define PACKET_CAP (1u << 20)
 #define NODE_CAP 524288u

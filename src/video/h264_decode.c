@@ -1,4 +1,4 @@
-#include "h264_internal.h"
+#include "internal/h264_internal.h"
 
 static void h264_zero(void *dst, size_t n) {
   uint8_t *p = (uint8_t *)dst;

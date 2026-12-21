@@ -164,4 +164,24 @@ const char *capy_image_strerror(enum capy_image_error err);
 const char *capy_image_format_name(enum capy_image_format format);
 void capy_image_rgba32_free(struct capy_image_rgba32 *image);
 
+/* Modern web helper primitives: bilinear resize, source-over ARGB32 blend,
+ * and animated GIF / WebP multi-frame inspection & decoding. */
+int capy_image_scale_bilinear(const struct capy_image_rgba32 *src,
+                              uint32_t dst_w, uint32_t dst_h,
+                              const struct capy_image_allocator *allocator,
+                              struct capy_image_rgba32 *out);
+void capy_image_blend_argb32(uint32_t *dst, uint32_t dst_w, uint32_t dst_h,
+                             int32_t dst_x, int32_t dst_y,
+                             const uint32_t *src, uint32_t src_w,
+                             uint32_t src_h);
+int capy_image_anim_frame_count(const uint8_t *data, size_t size,
+                                uint32_t *out_count);
+int capy_image_anim_decode_frame(const uint8_t *data, size_t size,
+                                 uint32_t frame_index,
+                                 const struct capy_image_allocator *allocator,
+                                 const struct capy_image_inflater *inflater,
+                                 const struct capy_image_limits *limits,
+                                 struct capy_image_rgba32 *out,
+                                 uint32_t *out_delay_ms);
+
 #endif

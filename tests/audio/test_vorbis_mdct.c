@@ -1,4 +1,4 @@
-#include "vorbis_mdct.h"
+#include "internal/vorbis_mdct.h"
 
 #include <assert.h>
 #include <math.h>

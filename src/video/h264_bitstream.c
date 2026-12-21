@@ -1,4 +1,4 @@
-#include "h264_internal.h"
+#include "internal/h264_internal.h"
 
 void h264_bs_init(struct h264_bs *bs, const uint8_t *data, size_t size) {
   bs->data = data;

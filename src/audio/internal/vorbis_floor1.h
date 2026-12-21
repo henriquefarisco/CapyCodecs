@@ -1,6 +1,6 @@
 #ifndef CAPY_VORBIS_FLOOR1_H
 #define CAPY_VORBIS_FLOOR1_H
-#include "capy_audio.h"
+#include "../capy_audio.h"
 #define CAPY_VORBIS_FLOOR1_POINTS 65u
 #define CAPY_VORBIS_FLOOR1_BINS 4096u
 struct capy_vorbis_floor1_plan {
