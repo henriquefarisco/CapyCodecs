@@ -29,3 +29,35 @@ LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
 ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+## ITU-T H.264 CABAC numeric tables (Cisco OpenH264)
+
+`src/video/h264_cabac_tables.h` contains ITU-T H.264 standard numeric CABAC
+context and range-LPS tables (Tables 9-11 through 9-23, 9-44, 9-45),
+cross-checked against Cisco OpenH264 `common_tables.cpp` (BSD-2-Clause).
+Project: https://github.com/cisco/openh264
+
+Copyright (c) 2013, Cisco Systems. All rights reserved.
+Redistribution and use in source and binary forms, with or without
+modification, are permitted under the BSD 2-Clause License provided the
+copyright notice, conditions, and disclaimer are retained.
+
+## RFC 6386 VP8 default probability tables (WebM libwebp)
+
+`src/image/webp_vp8_tables.h` contains RFC 6386 standard VP8 default token
+and mode probability tables, cross-checked against WebM libwebp `tree_dec.c`
+(BSD-3-Clause). Project: https://chromium.googlesource.com/webm/libwebp
+
+Copyright (c) 2010, Google Inc. All rights reserved.
+Redistribution and use in source and binary forms, with or without
+modification, are permitted under the BSD 3-Clause License provided the
+copyright notice, conditions, and disclaimer are retained.
+
+## ISO/IEC 14496-3 AAC-LC Huffman and SWB tables (Symphonia)
+
+`src/audio/aac_tables.h` contains ISO/IEC 14496-3 standard AAC-LC Huffman
+codebook and scalefactor-band offset numeric constants, cross-checked against
+Symphonia (MPL-2.0). Project: https://github.com/pdeljanov/Symphonia
+
+Only normative numeric tables are derived; the decoder implementation in
+`src/audio/aac_decode.c` is original CapyOS C11 code.

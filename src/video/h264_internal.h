@@ -6,7 +6,7 @@
 
 #define H264_MAX_SPS 4u
 #define H264_MAX_PPS 4u
-#define H264_MAX_REFS 4u
+#define H264_MAX_REFS 16u
 #define H264_MAX_GOP_DECODE 300u
 
 /* ITU-T H.264 NAL unit types */
@@ -44,6 +44,7 @@ struct h264_sps {
   uint8_t delta_pic_order_always_zero;
   uint8_t max_num_ref_frames;
   uint8_t frame_mbs_only;
+  uint8_t direct_8x8_inference;
   uint32_t mb_width;
   uint32_t mb_height;
   uint32_t crop_left;
@@ -65,55 +66,119 @@ struct h264_pps {
   uint8_t entropy_coding_mode;
   uint8_t bottom_field_pic_order_present;
   uint8_t num_ref_idx_l0_default_active; /* 1-based */
+  uint8_t num_ref_idx_l1_default_active; /* 1-based */
   uint8_t weighted_pred;
+  uint8_t weighted_bipred_idc;
   int8_t pic_init_qp_minus26;
   int8_t chroma_qp_index_offset;
+  int8_t second_chroma_qp_index_offset;
   uint8_t deblocking_control_present;
   uint8_t constrained_intra_pred;
   uint8_t redundant_pic_cnt_present;
+  uint8_t transform_8x8_mode_flag;
+};
+
+struct h264_pwt {
+  uint8_t luma_log2_denom;
+  uint8_t chroma_log2_denom;
+  uint8_t luma_used[2][H264_MAX_REFS];
+  int8_t luma_w[2][H264_MAX_REFS];
+  int8_t luma_o[2][H264_MAX_REFS];
+  uint8_t chroma_used[2][H264_MAX_REFS];
+  int8_t chroma_w[2][H264_MAX_REFS][2];
+  int8_t chroma_o[2][H264_MAX_REFS][2];
 };
 
 struct h264_slice_hdr {
   uint8_t nal_ref_idc;
   uint8_t nal_unit_type;
   uint32_t first_mb_in_slice;
-  uint8_t slice_type; /* 0 = P, 2 = I */
+  uint8_t slice_type; /* 0 = P, 1 = B, 2 = I */
   uint8_t pps_id;
   uint32_t frame_num;
   uint32_t idr_pic_id;
+  uint32_t poc_lsb;
+  int32_t pic_order_cnt;
+  uint8_t direct_spatial_mv_pred_flag;
   uint8_t num_ref_idx_l0_active; /* 1-based */
+  uint8_t num_ref_idx_l1_active; /* 1-based */
+  uint8_t cabac_init_idc;
   int32_t slice_qp;
   uint8_t disable_deblocking_idc;
   int8_t alpha_c0_offset;
   int8_t beta_offset;
   int has_mmco_reset;
-  /* Reference list modification (single simple reorder tracking) */
+  /* Reference list modification (L0 and L1) */
   int has_ref_reorder;
   uint32_t reorder_pic_num[H264_MAX_REFS];
   uint8_t reorder_count;
+  int has_ref_reorder_l1;
+  uint32_t reorder_l1_pic_num[H264_MAX_REFS];
+  uint8_t reorder_l1_count;
+  /* Prediction weight table */
+  int has_pwt;
+  struct h264_pwt pwt;
 };
 
 struct h264_mb_state {
   uint8_t is_intra;
+  uint8_t is_skip;
+  uint8_t is_i16x16;
+  uint8_t is_ipcm;
+  uint8_t is_direct;
   uint8_t qp;
   uint8_t slice_id;
-  uint8_t coded_mask; /* bit 0: has any non-zero residual */
+  uint8_t cbp;
+  uint8_t cbp_luma;
+  uint8_t cbp_chroma;
+  uint8_t intra_chroma_mode;
+  uint8_t cbf_luma_dc;
+  uint8_t cbf_cb_dc;
+  uint8_t cbf_cr_dc;
+  uint8_t cbf_y[16];
+  uint8_t cbf_cb[4];
+  uint8_t cbf_cr[4];
   uint8_t nz_y[16];
   uint8_t nz_cb[4];
   uint8_t nz_cr[4];
   uint8_t intra4x4_mode[16];
-  int16_t mv_x[16];
-  int16_t mv_y[16];
-  int8_t ref_idx[4];
+  int16_t mv_x[2][16];
+  int16_t mv_y[2][16];
+  int8_t ref_idx[2][4];
+  uint16_t mvd_x[2][16];
+  uint16_t mvd_y[2][16];
 };
 
 struct h264_frame {
   uint8_t *y;
   uint8_t *cb;
   uint8_t *cr;
+  int16_t *col_mv_x;
+  int16_t *col_mv_y;
+  int32_t *col_ref_poc;
+  uint8_t *col_is_intra;
   int valid;
+  int is_ref;
+  int output_pending;
   uint32_t frame_num;
   uint32_t age;
+  int32_t poc;
+  uint32_t delay_ms;
+  uint32_t pic_seq;
+};
+
+struct h264_cabac_ctx {
+  uint8_t state;
+  uint8_t mps;
+};
+
+struct h264_cabac {
+  struct h264_bs *bs;
+  uint32_t range;
+  uint32_t offset;
+  int bits_left;
+  int eof;
+  struct h264_cabac_ctx ctx[460];
 };
 
 struct h264_dec {
@@ -131,13 +196,24 @@ struct h264_dec {
   struct h264_frame cur;
   struct h264_frame dpb[H264_MAX_REFS];
   uint32_t dpb_cap;
-  uint32_t dpb_count;
   uint32_t frame_counter;
-  /* Active reference list L0 pointers for current slice */
+  uint32_t pic_seq_counter;
+  /* Active reference lists L0 & L1 for current slice */
   const struct h264_frame *ref_l0[H264_MAX_REFS];
   uint32_t ref_l0_count;
+  const struct h264_frame *ref_l1[H264_MAX_REFS];
+  uint32_t ref_l1_count;
+  /* Implicit bipred weights w0/w1 per [i0][i1] (scaled by 1/64) */
+  int16_t imp_w0[H264_MAX_REFS][H264_MAX_REFS];
+  int16_t imp_w1[H264_MAX_REFS][H264_MAX_REFS];
+  /* POC type 0 state */
+  int32_t prev_poc_msb;
+  uint32_t prev_poc_lsb;
+  int prev_has_mmco5;
+  int last_mb_qp_delta_nz;
   uint8_t cur_slice_id;
   int allocated;
+  struct h264_cabac cabac;
 };
 
 static inline int32_t h264_asr(int32_t x, int shift) {
@@ -169,6 +245,7 @@ int32_t h264_bs_read_se(struct h264_bs *bs);
 uint32_t h264_bs_read_te(struct h264_bs *bs, uint32_t max_val);
 void h264_bs_align_byte(struct h264_bs *bs);
 int h264_bs_read_aligned_bytes(struct h264_bs *bs, uint8_t *dst, size_t n);
+int h264_bs_next_rbsp_byte(struct h264_bs *bs, uint8_t *out);
 
 int h264_next_annexb_nal(const uint8_t *data, size_t size, size_t *pos,
                          const uint8_t **nal_out, size_t *nal_len_out);
@@ -209,6 +286,14 @@ void h264_mc_luma(uint8_t *dst, uint32_t dst_stride, const uint8_t *ref,
 void h264_mc_chroma(uint8_t *dst, uint32_t dst_stride, const uint8_t *ref,
                     uint32_t ref_w, uint32_t ref_h, int32_t x_ep,
                     int32_t y_ep, int bw, int bh);
+void h264_weight_uni(uint8_t *dst, uint32_t stride, int bw, int bh,
+                     int log2_denom, int32_t w, int32_t o);
+void h264_weight_bi(uint8_t *dst, uint32_t stride, const uint8_t *p0,
+                    const uint8_t *p1, uint32_t p_stride, int bw, int bh,
+                    int log2_denom, int32_t w0, int32_t o0, int32_t w1,
+                    int32_t o1, int implicit_mode);
+void h264_avg_bi(uint8_t *dst, uint32_t stride, const uint8_t *p0,
+                 const uint8_t *p1, uint32_t p_stride, int bw, int bh);
 void h264_deblock_frame(struct h264_dec *dec,
                         const struct h264_slice_hdr *sh);
 void h264_yuv420_to_argb32(const struct h264_frame *f,
@@ -233,5 +318,21 @@ int h264_mp4_decode_frame(const uint8_t *data, size_t size,
                           const struct capy_image_allocator *alloc,
                           const struct capy_video_limits *lim,
                           struct capy_video_frame *out_frame);
+
+/* Persistent H.264 streaming decoder helpers for capy_video_session */
+struct h264_dec *h264_session_create(const uint8_t *data, size_t size,
+                                     const struct mp4_demux *mp4,
+                                     const struct capy_image_allocator *alloc);
+void h264_session_reset(struct h264_dec *dec);
+int h264_session_decode_sample(struct h264_dec *dec, const uint8_t *data,
+                               size_t size, const struct mp4_demux *mp4,
+                               uint32_t sample_idx,
+                               const struct capy_image_allocator *alloc,
+                               const struct capy_video_limits *lim,
+                               int flush_out,
+                               struct capy_video_frame *out_frame,
+                               int *got_frame);
+void h264_session_destroy(struct h264_dec *dec,
+                          const struct capy_image_allocator *alloc);
 
 #endif /* CAPY_CODECS_H264_INTERNAL_H */

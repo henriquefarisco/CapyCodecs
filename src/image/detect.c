@@ -61,6 +61,12 @@ int capy_image_detect_memory(const uint8_t *data, size_t size,
     *out_format = CAPY_IMAGE_FORMAT_GIF;
     return CAPY_IMAGE_OK;
   }
+  if (size >= 12u && data[0] == 'R' && data[1] == 'I' && data[2] == 'F' &&
+      data[3] == 'F' && data[8] == 'W' && data[9] == 'E' && data[10] == 'B' &&
+      data[11] == 'P') {
+    *out_format = CAPY_IMAGE_FORMAT_WEBP;
+    return CAPY_IMAGE_OK;
+  }
   return CAPY_IMAGE_ERR_UNSUPPORTED_FORMAT;
 }
 
@@ -91,6 +97,8 @@ int capy_image_decode_memory(const uint8_t *data, size_t size,
                                            limits, out);
     case CAPY_IMAGE_FORMAT_GIF:
       return capy_gif_decode_memory_limited(data, size, allocator, limits, out);
+    case CAPY_IMAGE_FORMAT_WEBP:
+      return capy_webp_decode_memory_limited(data, size, allocator, limits, out);
     default:
       capy_detect_rgba32_reset(out);
       return CAPY_IMAGE_ERR_UNSUPPORTED_FORMAT;

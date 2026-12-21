@@ -73,4 +73,17 @@ int capy_video_decode_frame(const uint8_t *data, size_t size,
                             struct capy_video_frame *out_frame);
 void capy_video_frame_free(struct capy_video_frame *frame);
 
+/* Persistent streaming playback session (avoids O(N^2) H.264 GOP re-decode). */
+struct capy_video_session;
+int capy_video_session_open(const uint8_t *data, size_t size,
+                            const struct capy_image_allocator *allocator,
+                            const struct capy_video_limits *limits,
+                            struct capy_video_info *out_info,
+                            struct capy_video_session **out_session);
+int capy_video_session_next_frame(struct capy_video_session *session,
+                                  struct capy_video_frame *out_frame);
+int capy_video_session_seek(struct capy_video_session *session,
+                            uint32_t target_frame);
+void capy_video_session_close(struct capy_video_session *session);
+
 #endif /* CAPY_CODECS_VIDEO_H */
