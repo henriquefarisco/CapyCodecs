@@ -271,9 +271,10 @@ int mp4_parse_audio_memory(const uint8_t *data, size_t size,
   if (out->has_fragments && out->sample_count < max_samples) {
     uint32_t fcnt = 0u;
     mp4_audio_to_demux_internal(out, &tmp);
-    (void)mp4_walk_fragments_internal(data, size, &tmp,
+    int rc = mp4_walk_fragments_internal(data, size, &tmp,
                                       max_samples - out->sample_count, 0, 0u,
                                       &fcnt, 0, 0);
+    if (rc != CAPY_VIDEO_OK) return rc;
     out->sample_count += fcnt;
   }
   if (out->sample_count > max_samples) out->sample_count = max_samples;

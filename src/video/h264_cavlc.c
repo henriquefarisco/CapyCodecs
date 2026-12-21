@@ -444,7 +444,7 @@ void h264_inv_hadamard_chroma_dc(int16_t coeff[4], int32_t qpc) {
   f[2] = c0 + c1 - c2 - c3;
   f[3] = c0 - c1 - c2 + c3;
   for (i = 0; i < 4; ++i) {
-    int32_t val = (qpc >= 6) ? ((f[i] * v0) << (qdiv - 1))
+    int32_t val = (qpc >= 6) ? (int32_t)((uint32_t)(f[i] * v0) << (qdiv - 1))
                              : h264_asr(f[i] * v0, 1);
     coeff[i] = (int16_t)h264_clip_i32(val, -32768, 32767);
   }
@@ -464,7 +464,7 @@ void h264_idct4x4_add(uint8_t *dst, uint32_t stride, const int16_t coeff[16],
         int pt = ((r & 1) == 0 && (c & 1) == 0) ? 0
                  : ((r & 1) == 1 && (c & 1) == 1) ? 1
                                                   : 2;
-        d[idx] = ((int32_t)coeff[idx] * (int32_t)k_dequant_v[qrem][pt]) << qdiv;
+        d[idx] = (int32_t)((uint32_t)((int32_t)coeff[idx] * (int32_t)k_dequant_v[qrem][pt]) << qdiv);
       }
     }
   }

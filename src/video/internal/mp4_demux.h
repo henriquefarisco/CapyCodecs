@@ -139,6 +139,9 @@ struct mp4_stream {
   /* Progressive cursor */
   uint32_t prog_v_idx;
   uint32_t prog_a_idx;
+  /* One pending descriptor per track permits a Range retry without retaining
+   * pointers into a previous caller-owned window. Zero size means empty. */
+  struct mp4_stream_sample pending_video, pending_audio;
   /* Fragmented cursor & current moof sample cache */
   uint64_t parse_file_offset;
   uint64_t first_moof_offset;

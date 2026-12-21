@@ -37,6 +37,11 @@ void mp4_parse_mvex_internal(const uint8_t *data, size_t off, size_t len,
                              struct mp4_demux *m);
 uint32_t mp4_ts_to_ms_internal(uint32_t ts_delta, uint32_t timescale,
                                uint32_t fallback_ms);
+int mp4_progressive_sample_internal(const uint8_t *data, size_t size,
+                                     const struct mp4_demux *m, uint32_t index,
+                                     struct mp4_sample_info *out);
+int mp4_timestamps_internal(const struct mp4_demux *m, uint64_t dts, int64_t cto,
+                            uint64_t *dts_ms, int64_t *pts_ms);
 int mp4_walk_fragments_internal(const uint8_t *data, size_t size,
                                 const struct mp4_demux *m, uint32_t max_frames,
                                 int want_sample, uint32_t target_frag_idx,
