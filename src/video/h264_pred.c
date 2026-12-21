@@ -458,7 +458,7 @@ static void deblock_edge_luma(uint8_t *p, int step, int bs, int alpha,
       }
     } else {
       int tc = tc0 + ap + aq;
-      int32_t d = h264_clip_i32(h264_asr(((q0 - p0) << 2) + (p1 - q1) + 4, 3),
+      int32_t d = h264_clip_i32(h264_asr(4 * (q0 - p0) + (p1 - q1) + 4, 3),
                                 -tc, tc);
       p[-step] = h264_clip_u8(p0 + d);
       p[0] = h264_clip_u8(q0 - d);
@@ -488,7 +488,7 @@ static void deblock_edge_chroma(uint8_t *p, int step, int bs, int alpha,
     p[0] = (uint8_t)((2 * q1 + q0 + p1 + 2) >> 2);
   } else {
     int tc = tc0 + 1;
-    int32_t d = h264_clip_i32(h264_asr(((q0 - p0) << 2) + (p1 - q1) + 4, 3),
+    int32_t d = h264_clip_i32(h264_asr(4 * (q0 - p0) + (p1 - q1) + 4, 3),
                               -tc, tc);
     p[-step] = h264_clip_u8(p0 + d);
     p[0] = h264_clip_u8(q0 - d);

@@ -410,7 +410,7 @@ static uint32_t mp4_stts_info(const uint8_t *data, const struct mp4_demux *m,
   return 0u;
 }
 
-static int32_t mp4_ctts_offset(const uint8_t *data, const struct mp4_demux *m,
+static int64_t mp4_ctts_offset(const uint8_t *data, const struct mp4_demux *m,
                                uint32_t idx) {
   uint32_t entries, i;
   uint8_t ver;
@@ -426,11 +426,43 @@ static int32_t mp4_ctts_offset(const uint8_t *data, const struct mp4_demux *m,
     uint32_t cnt = mp4_u32be(e);
     if ((uint64_t)idx < acc + (uint64_t)cnt) {
       return (ver == 1u) ? (int32_t)mp4_u32be(e + 4u)
-                         : (int32_t)mp4_u32be(e + 4u);
+                         : (int64_t)mp4_u32be(e + 4u);
     }
     acc += (uint64_t)cnt;
   }
   return 0;
+}
+
+/* Scale with a quotient and remainder so a 64-bit decode time is never
+ * multiplied directly by 1000. Edit lists may shift the presentation origin. */
+static int mp4_clock_ms(uint64_t ticks, uint32_t scale, uint64_t empty, uint64_t *out) {
+  uint64_t seconds = ticks / scale;
+  uint64_t fraction = (ticks % scale) * 1000u / scale;
+  if (seconds > (UINT64_MAX - fraction) / 1000u) return 0;
+  uint64_t ms = seconds * 1000u + fraction;
+  if (ms > UINT64_MAX - empty) return 0;
+  *out = ms + empty;
+  return 1;
+}
+
+int mp4_timestamps_internal(const struct mp4_demux *m, uint64_t dts, int64_t cto,
+                            uint64_t *dts_ms, int64_t *pts_ms) {
+  uint32_t scale = m->timescale ? m->timescale : 1000u;
+  uint64_t pts = dts, scaled;
+  uint64_t start = (uint64_t)m->elst_media_time;
+  if (cto < 0) {
+    uint64_t delta = (uint64_t)(-cto); /* cto is at most 32 bits. */
+    pts = pts > delta ? pts - delta : 0u;
+  } else {
+    if (pts > UINT64_MAX - (uint64_t)cto) return 0;
+    pts += (uint64_t)cto;
+  }
+  pts = pts > start ? pts - start : 0u;
+  if (!mp4_clock_ms(dts, scale, m->elst_empty_ms, dts_ms) ||
+      !mp4_clock_ms(pts, scale, m->elst_empty_ms, &scaled) || scaled > INT64_MAX)
+    return 0;
+  *pts_ms = (int64_t)scaled;
+  return 1;
 }
 
 static int mp4_is_stss_sync(const uint8_t *data, const struct mp4_demux *m,
@@ -544,8 +576,9 @@ int mp4_parse_memory(const uint8_t *data, size_t size, uint32_t max_frames,
   out->sample_count = out->moov_sample_count;
   if (out->has_fragments && out->sample_count < max_frames) {
     uint32_t fcnt = 0u;
-    (void)mp4_walk_fragments_internal(data, size, out, max_frames - out->sample_count,
+    int rc = mp4_walk_fragments_internal(data, size, out, max_frames - out->sample_count,
                                       0, 0u, &fcnt, 0, 0);
+    if (rc != CAPY_VIDEO_OK) return rc;
     out->sample_count += fcnt;
   }
   if (out->sample_count > max_frames) out->sample_count = max_frames;
@@ -580,16 +613,37 @@ int mp4_parse_memory(const uint8_t *data, size_t size, uint32_t max_frames,
 
 int mp4_get_sample(const uint8_t *data, size_t size, const struct mp4_demux *m,
                    uint32_t index, struct mp4_sample_info *out) {
-  uint32_t stsc_cnt, chunk_cnt, i, chunk_idx = 0u, chunk_first_sample = 0u, ssz;
-  uint64_t rem, off64, dts_ts = 0u;
-  int found_chunk = 0, ok = 0;
-
   if (!data || !m || !out) return CAPY_VIDEO_ERR_INVALID_ARGUMENT;
   if (index >= m->sample_count) return CAPY_VIDEO_ERR_EOF;
   if (index >= m->moov_sample_count) {
     return mp4_walk_fragments_internal(data, size, m, m->sample_count, 1,
                                        index - m->moov_sample_count, 0, out, 0);
   }
+  int rc = mp4_progressive_sample_internal(data, size, m, index, out);
+  if (rc != CAPY_VIDEO_OK) return rc;
+  if (out->offset > size || out->size > size - out->offset)
+    return CAPY_VIDEO_ERR_TRUNCATED_DATA;
+  return CAPY_VIDEO_OK;
+}
+
+static int mp4_table_present(size_t size, size_t off, size_t len) {
+  return len == 0u || (off <= size && len <= size - off);
+}
+
+int mp4_progressive_sample_internal(const uint8_t *data, size_t size,
+                                     const struct mp4_demux *m, uint32_t index,
+                                     struct mp4_sample_info *out) {
+  uint32_t stsc_cnt, chunk_cnt, i, chunk_idx = 0u, chunk_first_sample = 0u, ssz;
+  uint64_t rem, off64, dts_ts = 0u;
+  int found_chunk = 0, ok = 0;
+
+  if (!mp4_table_present(size, m->stsc_off, m->stsc_len) ||
+      !mp4_table_present(size, m->stco_off, m->stco_len) ||
+      !mp4_table_present(size, m->stsz_off, m->stsz_len) ||
+      !mp4_table_present(size, m->stts_off, m->stts_len) ||
+      !mp4_table_present(size, m->ctts_off, m->ctts_len) ||
+      !mp4_table_present(size, m->stss_off, m->stss_len))
+    return CAPY_VIDEO_ERR_TRUNCATED_DATA;
   if (m->stsc_len < 8u || m->stco_len < 8u || m->stsz_len < 12u)
     return CAPY_VIDEO_ERR_CORRUPT_DATA;
   stsc_cnt = mp4_u32be(data + m->stsc_off + 4u);
@@ -626,28 +680,22 @@ int mp4_get_sample(const uint8_t *data, size_t size, const struct mp4_demux *m,
   for (i = chunk_first_sample; i < index; ++i) {
     uint32_t prev_sz = mp4_stsz_size(data, m, i, &ok);
     if (!ok) return CAPY_VIDEO_ERR_CORRUPT_DATA;
-    if (off64 > (uint64_t)size || (uint64_t)prev_sz > (uint64_t)size - off64)
-      return CAPY_VIDEO_ERR_TRUNCATED_DATA;
+    if (off64 > UINT64_MAX - prev_sz) return CAPY_VIDEO_ERR_CORRUPT_DATA;
     off64 += (uint64_t)prev_sz;
   }
   ssz = mp4_stsz_size(data, m, index, &ok);
   if (!ok || ssz == 0u) return CAPY_VIDEO_ERR_CORRUPT_DATA;
-  if (off64 > (uint64_t)size || (uint64_t)ssz > (uint64_t)size - off64)
-    return CAPY_VIDEO_ERR_TRUNCATED_DATA;
+  if (off64 > SIZE_MAX || off64 > UINT64_MAX - ssz) return CAPY_VIDEO_ERR_RESOURCE_LIMIT;
 
   {
     uint32_t dur_ts = mp4_stts_info(data, m, index, &dts_ts);
-    int32_t cto = mp4_ctts_offset(data, m, index);
-    uint32_t ts = m->timescale ? m->timescale : 1000u;
-    int64_t pts_ts = (int64_t)dts_ts + (int64_t)cto - m->elst_media_time;
+    int64_t cto = mp4_ctts_offset(data, m, index);
     out->offset = (size_t)off64;
     out->size = (size_t)ssz;
     out->duration_ms = mp4_ts_to_ms_internal(dur_ts, m->timescale, m->default_delay_ms);
     out->is_keyframe = mp4_is_stss_sync(data, m, index);
-    out->dts_ms = ((dts_ts * 1000u) / (uint64_t)ts) + m->elst_empty_ms;
-    if (pts_ts < 0) pts_ts = 0;
-    out->pts_ms = (int64_t)(((uint64_t)pts_ts * 1000u) / (uint64_t)ts) +
-                  (int64_t)m->elst_empty_ms;
+    if (!mp4_timestamps_internal(m, dts_ts, cto, &out->dts_ms, &out->pts_ms))
+      return CAPY_VIDEO_ERR_CORRUPT_DATA;
   }
   return CAPY_VIDEO_OK;
 }
@@ -663,7 +711,7 @@ uint32_t mp4_find_keyframe(const uint8_t *data, size_t size,
     return m->moov_sample_count + fkf;
   }
   if (!m->has_stss) return target_index;
-  if (m->stss_len < 8u) return 0u;
+  if (m->stss_len < 8u || !mp4_table_present(size, m->stss_off, m->stss_len)) return 0u;
   entries = mp4_u32be(data + m->stss_off + 4u);
   if ((size_t)entries > (m->stss_len - 8u) / 4u)
     entries = (uint32_t)((m->stss_len - 8u) / 4u);

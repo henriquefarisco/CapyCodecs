@@ -470,13 +470,15 @@ static const uint8_t k_mp4_main_cabac_b[] = {
   0xA9u, 0xC0u, 0x6Au, 0x83u, 0x71u, 0x42u, 0xC2u, 0xB5u, 0x6Eu, 0x1Au, 0xE1u,
 };
 
+int test_mp4_fragments(void);
+
 int main(void) {
   static struct h264_test_heap heap;
   struct capy_image_allocator alloc;
   struct capy_video_info info;
   struct capy_video_frame f0, f1;
   enum capy_video_format fmt = CAPY_VIDEO_FORMAT_UNKNOWN;
-  int fail = 0;
+  int fail = test_mp4_fragments();
 
   alloc.alloc = talloc;
   alloc.free = tfree;

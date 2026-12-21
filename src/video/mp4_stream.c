@@ -5,130 +5,144 @@ static void mp4_zero_bytes(void *dst, size_t n) {
   for (size_t i = 0u; i < n; ++i) p[i] = 0u;
 }
 
-static int mp4_parse_moof_box(const uint8_t *buf, size_t buf_len,
-                              uint64_t buf_file_off, size_t moof_rel,
-                              size_t moof_len, const struct mp4_demux *m,
-                              struct mp4_stream_sample *out_arr,
-                              uint32_t arr_cap, uint32_t *out_cnt,
-                              uint32_t want_tid) {
-  size_t mpos = moof_rel + 8u, mend = moof_rel + moof_len;
-  struct mp4_box mb;
-  uint32_t cnt = 0u;
-  uint32_t ts = (m && m->timescale) ? m->timescale : 1000u;
-  uint32_t def_fallback_ms = m ? m->default_delay_ms : 40u;
+/* Memory-backed readers retain only the requested sample. The streaming
+ * reader caches a complete fragment or leaves its cursors unchanged. */
+struct mp4_fragment_result {
+  struct mp4_stream_sample *cache;
+  uint32_t limit, count, target, last_kf;
+  struct mp4_stream_sample selected;
+};
 
-  if (mend > buf_len) return CAPY_VIDEO_ERR_TRUNCATED_DATA;
-  while (mp4_read_box_internal(buf, mpos, mend, &mb)) {
+static int mp4_parse_moof_box(const uint8_t *buf, uint64_t buf_file_off,
+                              const struct mp4_box *moof, const struct mp4_demux *m,
+                              struct mp4_fragment_result *result) {
+  size_t mpos = moof->payload_off, mend = moof->next_off;
+  struct mp4_box mb;
+  uint32_t ts = m->timescale ? m->timescale : 1000u;
+  while (mpos < mend) {
+    if (!mp4_read_box_internal(buf, mpos, mend, &mb)) return CAPY_VIDEO_ERR_CORRUPT_DATA;
     if (mp4_eq4(mb.type, "traf")) {
-      size_t tpos = mb.payload_off, tend = mb.payload_off + mb.payload_len;
+      size_t tpos = mb.payload_off, tend = mb.next_off;
       struct mp4_box tb;
-      uint32_t tid = 0u;
-      uint64_t base_off = buf_file_off + (uint64_t)moof_rel;
-      uint64_t tfdt_ts = 0u;
-      uint32_t def_dur = m ? m->trex_default_dur : 0u;
-      uint32_t def_sz = m ? m->trex_default_size : 0u;
-      uint32_t def_fl = m ? m->trex_default_flags : 0u;
-      int tid_ok = 1;
-      while (mp4_read_box_internal(buf, tpos, tend, &tb)) {
-        if (mp4_eq4(tb.type, "tfhd") && tb.payload_len >= 8u) {
+      uint64_t base_off = buf_file_off + moof->box_off;
+      uint64_t cur_off = base_off, dts_ts = 0u;
+      uint32_t def_dur = m->trex_default_dur;
+      uint32_t def_sz = m->trex_default_size;
+      uint32_t def_fl = m->trex_default_flags;
+      int have_tfhd = 0;
+      while (tpos < tend) {
+        if (!mp4_read_box_internal(buf, tpos, tend, &tb)) return CAPY_VIDEO_ERR_CORRUPT_DATA;
+        if (mp4_eq4(tb.type, "tfhd")) {
+          if (have_tfhd || tb.payload_len < 8u) return CAPY_VIDEO_ERR_CORRUPT_DATA;
           uint32_t fl = mp4_u32be(buf + tb.payload_off) & 0x00FFFFFFu;
+          uint32_t tid = mp4_u32be(buf + tb.payload_off + 4u);
           size_t p = 8u;
-          tid = mp4_u32be(buf + tb.payload_off + 4u);
-          if (want_tid != 0u && tid != want_tid) tid_ok = 0;
-          if ((fl & 0x000001u) && tb.payload_len - p >= 8u) {
+          if (m->track_id != 0u && tid != m->track_id) break;
+          have_tfhd = 1;
+          if (fl & 0x000001u) {
+            if (tb.payload_len - p < 8u) return CAPY_VIDEO_ERR_CORRUPT_DATA;
             base_off = mp4_u64be(buf + tb.payload_off + p);
             p += 8u;
           }
-          if ((fl & 0x000002u) && tb.payload_len - p >= 4u) p += 4u;
-          if ((fl & 0x000008u) && tb.payload_len - p >= 4u) {
+          cur_off = base_off;
+          if (fl & 0x000002u) {
+            if (tb.payload_len - p < 4u) return CAPY_VIDEO_ERR_CORRUPT_DATA;
+            p += 4u;
+          }
+          if (fl & 0x000008u) {
+            if (tb.payload_len - p < 4u) return CAPY_VIDEO_ERR_CORRUPT_DATA;
             def_dur = mp4_u32be(buf + tb.payload_off + p);
             p += 4u;
           }
-          if ((fl & 0x000010u) && tb.payload_len - p >= 4u) {
+          if (fl & 0x000010u) {
+            if (tb.payload_len - p < 4u) return CAPY_VIDEO_ERR_CORRUPT_DATA;
             def_sz = mp4_u32be(buf + tb.payload_off + p);
             p += 4u;
           }
-          if ((fl & 0x000020u) && tb.payload_len - p >= 4u) {
+          if (fl & 0x000020u) {
+            if (tb.payload_len - p < 4u) return CAPY_VIDEO_ERR_CORRUPT_DATA;
             def_fl = mp4_u32be(buf + tb.payload_off + p);
           }
-        } else if (mp4_eq4(tb.type, "tfdt") && tb.payload_len >= 8u) {
+        } else if (mp4_eq4(tb.type, "tfdt")) {
+          if (tb.payload_len < 8u) return CAPY_VIDEO_ERR_CORRUPT_DATA;
           uint8_t ver = buf[tb.payload_off];
-          if (ver == 1u && tb.payload_len >= 12u)
-            tfdt_ts = mp4_u64be(buf + tb.payload_off + 4u);
-          else
-            tfdt_ts = (uint64_t)mp4_u32be(buf + tb.payload_off + 4u);
-        } else if (tid_ok && mp4_eq4(tb.type, "trun") && tb.payload_len >= 8u) {
+          if (ver > 1u || (ver == 1u && tb.payload_len < 12u))
+            return CAPY_VIDEO_ERR_CORRUPT_DATA;
+          dts_ts = ver ? mp4_u64be(buf + tb.payload_off + 4u)
+                       : mp4_u32be(buf + tb.payload_off + 4u);
+        } else if (mp4_eq4(tb.type, "trun")) {
+          if (!have_tfhd || tb.payload_len < 8u || buf[tb.payload_off] > 1u)
+            return CAPY_VIDEO_ERR_CORRUPT_DATA;
           uint32_t fl = mp4_u32be(buf + tb.payload_off) & 0x00FFFFFFu;
           uint32_t scnt = mp4_u32be(buf + tb.payload_off + 4u);
           size_t p = 8u;
-          int64_t data_off = 0;
           uint32_t first_fl = def_fl;
-          uint64_t cur_off, dts_ts = tfdt_ts;
+          /* Offsets are relative to the base, absent offsets continue the run. */
           if (fl & 0x000001u) {
-            if (tb.payload_len - p < 4u) break;
-            data_off = (int32_t)mp4_u32be(buf + tb.payload_off + p);
+            if (tb.payload_len - p < 4u) return CAPY_VIDEO_ERR_CORRUPT_DATA;
+            int64_t delta = (int32_t)mp4_u32be(buf + tb.payload_off + p);
+            if ((delta < 0 && base_off < (uint64_t)-delta) ||
+                (delta > 0 && base_off > UINT64_MAX - (uint64_t)delta))
+              return CAPY_VIDEO_ERR_CORRUPT_DATA;
+            cur_off = delta < 0 ? base_off - (uint64_t)-delta : base_off + (uint64_t)delta;
             p += 4u;
           }
           if (fl & 0x000004u) {
-            if (tb.payload_len - p < 4u) break;
+            if (tb.payload_len - p < 4u) return CAPY_VIDEO_ERR_CORRUPT_DATA;
             first_fl = mp4_u32be(buf + tb.payload_off + p);
             p += 4u;
           }
-          cur_off = (data_off < 0)
-                        ? (base_off > (uint64_t)(-data_off)
-                               ? base_off - (uint64_t)(-data_off)
-                               : 0u)
-                        : (base_off + (uint64_t)data_off);
-          for (uint32_t si = 0u; si < scnt && cnt < arr_cap; ++si) {
+          unsigned fields = !!(fl & 0x100u) + !!(fl & 0x200u) +
+                            !!(fl & 0x400u) + !!(fl & 0x800u);
+          if (fields && scnt > (tb.payload_len - p) / (4u * fields))
+            return CAPY_VIDEO_ERR_CORRUPT_DATA;
+          if (result->cache && scnt > result->limit - result->count)
+            return CAPY_VIDEO_ERR_RESOURCE_LIMIT;
+          for (uint32_t si = 0u; si < scnt && result->count < result->limit; ++si) {
             uint32_t sdur = def_dur, ssz = def_sz;
-            uint32_t sfl = (si == 0u && (fl & 0x000004u)) ? first_fl : def_fl;
-            int32_t cto = 0;
+            uint32_t sfl = si == 0u ? first_fl : def_fl;
+            int64_t cto = 0;
             if (fl & 0x000100u) {
-              if (tb.payload_len - p < 4u) break;
               sdur = mp4_u32be(buf + tb.payload_off + p);
               p += 4u;
             }
             if (fl & 0x000200u) {
-              if (tb.payload_len - p < 4u) break;
               ssz = mp4_u32be(buf + tb.payload_off + p);
               p += 4u;
             }
             if (fl & 0x000400u) {
-              if (tb.payload_len - p < 4u) break;
               sfl = mp4_u32be(buf + tb.payload_off + p);
               p += 4u;
             }
             if (fl & 0x000800u) {
-              if (tb.payload_len - p < 4u) break;
-              cto = (int32_t)mp4_u32be(buf + tb.payload_off + p);
+              cto = mp4_u32be(buf + tb.payload_off + p);
+              if (buf[tb.payload_off] == 1u) cto = (int32_t)cto;
               p += 4u;
             }
-            if (ssz > 0u) {
-              int64_t pts_ts = (int64_t)dts_ts + (int64_t)cto -
-                               (m ? m->elst_media_time : 0);
-              uint64_t empty_ms = m ? m->elst_empty_ms : 0u;
-              if (pts_ts < 0) pts_ts = 0;
-              out_arr[cnt].file_offset = cur_off;
-              out_arr[cnt].size = ssz;
-              out_arr[cnt].duration_ms = mp4_ts_to_ms_internal(sdur, ts, def_fallback_ms);
-              out_arr[cnt].is_keyframe = ((sfl & 0x00010000u) == 0u) ? 1 : 0;
-              out_arr[cnt].dts_ms = ((dts_ts * 1000u) / (uint64_t)ts) + empty_ms;
-              out_arr[cnt].pts_ms = (int64_t)(((uint64_t)pts_ts * 1000u) / (uint64_t)ts) +
-                                    (int64_t)empty_ms;
-              cnt++;
+            if (ssz == 0u || cur_off > UINT64_MAX - ssz || dts_ts > UINT64_MAX - sdur)
+              return CAPY_VIDEO_ERR_CORRUPT_DATA;
+            int keyframe = !(sfl & 0x00010000u);
+            if (keyframe && result->count <= result->target) result->last_kf = result->count;
+            if (result->cache || result->count == result->target) {
+              struct mp4_stream_sample *out = result->cache
+                  ? &result->cache[result->count] : &result->selected;
+              out->file_offset = cur_off;
+              out->size = ssz;
+              out->duration_ms = mp4_ts_to_ms_internal(sdur, ts, m->default_delay_ms);
+              out->is_keyframe = keyframe;
+              if (!mp4_timestamps_internal(m, dts_ts, cto, &out->dts_ms, &out->pts_ms))
+                return CAPY_VIDEO_ERR_CORRUPT_DATA;
             }
-            cur_off += (uint64_t)ssz;
-            dts_ts += (uint64_t)sdur;
+            result->count++;
+            cur_off += ssz;
+            dts_ts += sdur;
           }
         }
-        if (tb.next_off <= tpos) break;
         tpos = tb.next_off;
       }
     }
-    if (mb.next_off <= mpos) break;
     mpos = mb.next_off;
   }
-  *out_cnt = cnt;
   return CAPY_VIDEO_OK;
 }
 
@@ -140,39 +154,27 @@ int mp4_walk_fragments_internal(const uint8_t *data, size_t size,
                                 uint32_t *out_last_kf) {
   size_t pos = 0u;
   struct mp4_box top;
-  uint32_t total = 0u, last_kf = 0u;
-  struct mp4_stream_sample tmp[MP4_STREAM_MAX_FRAG_SAMPLES];
-
-  while (mp4_read_box_internal(data, pos, size, &top)) {
+  struct mp4_fragment_result r = {.limit = max_frames, .target = target_frag_idx};
+  while (r.count < max_frames && mp4_read_box_internal(data, pos, size, &top)) {
     if (mp4_eq4(top.type, "moof")) {
-      uint32_t cnt = 0u;
-      (void)mp4_parse_moof_box(data, size, 0u, top.box_off,
-                               top.next_off - top.box_off, m, tmp,
-                               MP4_STREAM_MAX_FRAG_SAMPLES, &cnt,
-                               m ? m->track_id : 0u);
-      for (uint32_t i = 0u; i < cnt && total < max_frames; ++i) {
-        if (tmp[i].is_keyframe && total <= target_frag_idx) last_kf = total;
-        if (want_sample && total == target_frag_idx) {
-          if (tmp[i].file_offset > (uint64_t)size ||
-              (uint64_t)tmp[i].size > (uint64_t)size - tmp[i].file_offset) {
-            return CAPY_VIDEO_ERR_TRUNCATED_DATA;
-          }
-          out_sample->offset = (size_t)tmp[i].file_offset;
-          out_sample->size = (size_t)tmp[i].size;
-          out_sample->duration_ms = tmp[i].duration_ms;
-          out_sample->is_keyframe = tmp[i].is_keyframe;
-          out_sample->dts_ms = tmp[i].dts_ms;
-          out_sample->pts_ms = tmp[i].pts_ms;
-          return CAPY_VIDEO_OK;
-        }
-        total++;
+      int rc = mp4_parse_moof_box(data, 0u, &top, m, &r);
+      if (rc != CAPY_VIDEO_OK) return rc;
+      if (want_sample && r.count > target_frag_idx) {
+        if (r.selected.file_offset > size || r.selected.size > size - r.selected.file_offset)
+          return CAPY_VIDEO_ERR_TRUNCATED_DATA;
+        out_sample->offset = (size_t)r.selected.file_offset;
+        out_sample->size = r.selected.size;
+        out_sample->duration_ms = r.selected.duration_ms;
+        out_sample->is_keyframe = r.selected.is_keyframe;
+        out_sample->dts_ms = r.selected.dts_ms;
+        out_sample->pts_ms = r.selected.pts_ms;
+        return CAPY_VIDEO_OK;
       }
     }
-    if (top.next_off <= pos) break;
     pos = top.next_off;
   }
-  if (out_frag_count) *out_frag_count = total;
-  if (out_last_kf) *out_last_kf = last_kf;
+  if (out_frag_count) *out_frag_count = r.count;
+  if (out_last_kf) *out_last_kf = r.last_kf;
   return want_sample ? CAPY_VIDEO_ERR_EOF : CAPY_VIDEO_OK;
 }
 
@@ -227,7 +229,7 @@ int mp4_stream_feed_window(struct mp4_stream *s, const uint8_t *win_data,
                            size_t win_len, uint64_t win_file_offset) {
   size_t pos = 0u;
   struct mp4_box top;
-  if (!s || !win_data || win_len < 8u) return CAPY_VIDEO_ERR_INVALID_ARGUMENT;
+  if (!s || !win_data || win_len < 8u || win_file_offset > UINT64_MAX - win_len) return CAPY_VIDEO_ERR_INVALID_ARGUMENT;
 
   if (!s->header_ready) {
     size_t mvex_off = 0u, mvex_len = 0u;
@@ -320,25 +322,21 @@ int mp4_stream_feed_window(struct mp4_stream *s, const uint8_t *win_data,
       if (mp4_eq4(top.type, "moof")) {
         if (s->first_moof_offset == 0u)
           s->first_moof_offset = win_file_offset + (uint64_t)top.box_off;
-        s->v_frag_count = 0u;
-        s->v_frag_cursor = 0u;
-        s->a_frag_count = 0u;
-        s->a_frag_cursor = 0u;
+        struct mp4_fragment_result video = {.cache = s->v_frag, .limit = MP4_STREAM_MAX_FRAG_SAMPLES};
+        struct mp4_fragment_result audio = {.cache = s->a_frag, .limit = MP4_STREAM_MAX_FRAG_SAMPLES};
         if (s->has_video) {
-          (void)mp4_parse_moof_box(win_data, win_len, win_file_offset,
-                                   top.box_off, top.next_off - top.box_off,
-                                   &s->video, s->v_frag,
-                                   MP4_STREAM_MAX_FRAG_SAMPLES,
-                                   &s->v_frag_count, s->video.track_id);
+          int rc = mp4_parse_moof_box(win_data, win_file_offset, &top, &s->video, &video);
+          if (rc != CAPY_VIDEO_OK) return rc;
         }
         if (s->has_audio) {
           struct mp4_demux tmp;
           mp4_audio_to_demux_internal(&s->audio, &tmp);
-          (void)mp4_parse_moof_box(win_data, win_len, win_file_offset,
-                                   top.box_off, top.next_off - top.box_off,
-                                   &tmp, s->a_frag, MP4_STREAM_MAX_FRAG_SAMPLES,
-                                   &s->a_frag_count, s->audio.track_id);
+          int rc = mp4_parse_moof_box(win_data, win_file_offset, &top, &tmp, &audio);
+          if (rc != CAPY_VIDEO_OK) return rc;
         }
+        s->v_frag_count = video.count;
+        s->a_frag_count = audio.count;
+        s->v_frag_cursor = s->a_frag_cursor = 0u;
         s->parse_file_offset = win_file_offset + (uint64_t)top.next_off;
         break;
       } else if (mp4_eq4(top.type, "sidx")) {
@@ -362,11 +360,38 @@ static int mp4_stream_check_window(const struct mp4_stream_sample *samp,
                                    size_t win_len, uint64_t win_file_offset,
                                    struct mp4_stream *s) {
   if (samp->file_offset < win_file_offset ||
-      samp->file_offset + (uint64_t)samp->size >
-          win_file_offset + (uint64_t)win_len) {
+      samp->size > win_len || samp->file_offset - win_file_offset > win_len - samp->size) {
     s->need_file_offset = samp->file_offset;
     return CAPY_VIDEO_ERR_TRUNCATED_DATA;
   }
+  return CAPY_VIDEO_OK;
+}
+
+static int mp4_next_progressive(struct mp4_stream *s, const uint8_t *data, size_t len,
+                                uint64_t offset, struct mp4_stream_sample *out, int audio) {
+  struct mp4_stream_sample *pending = audio ? &s->pending_audio : &s->pending_video;
+  uint32_t *index = audio ? &s->prog_a_idx : &s->prog_v_idx;
+  if (pending->size == 0u) {
+    struct mp4_sample_info si;
+    struct mp4_demux tmp;
+    /* Sample tables are indexed from file offset zero. */
+    s->need_file_offset = 0u;
+    if (offset != 0u) return CAPY_VIDEO_ERR_TRUNCATED_DATA;
+    if (audio) mp4_audio_to_demux_internal(&s->audio, &tmp);
+    int rc = mp4_progressive_sample_internal(data, len, audio ? &tmp : &s->video, *index, &si);
+    if (rc != CAPY_VIDEO_OK) return rc;
+    pending->file_offset = si.offset;
+    pending->size = (uint32_t)si.size;
+    pending->duration_ms = si.duration_ms;
+    pending->is_keyframe = si.is_keyframe;
+    pending->dts_ms = si.dts_ms;
+    pending->pts_ms = si.pts_ms;
+  }
+  int rc = mp4_stream_check_window(pending, len, offset, s);
+  if (rc != CAPY_VIDEO_OK) return rc;
+  *out = *pending;
+  pending->size = 0u;
+  (*index)++;
   return CAPY_VIDEO_OK;
 }
 
@@ -375,23 +400,8 @@ int mp4_stream_next_video(struct mp4_stream *s, const uint8_t *win_data,
                           struct mp4_stream_sample *out) {
   if (!s || !win_data || !out || !s->header_ready || !s->has_video)
     return CAPY_VIDEO_ERR_INVALID_ARGUMENT;
-  if (s->prog_v_idx < s->video.moov_sample_count) {
-    struct mp4_sample_info si;
-    int rc = mp4_get_sample(win_data, win_len, &s->video, s->prog_v_idx, &si);
-    if (rc == CAPY_VIDEO_ERR_TRUNCATED_DATA) {
-      s->need_file_offset = (uint64_t)si.offset;
-      return CAPY_VIDEO_ERR_TRUNCATED_DATA;
-    }
-    if (rc != CAPY_VIDEO_OK) return rc;
-    out->file_offset = win_file_offset + (uint64_t)si.offset;
-    out->size = (uint32_t)si.size;
-    out->duration_ms = si.duration_ms;
-    out->is_keyframe = si.is_keyframe;
-    out->dts_ms = si.dts_ms;
-    out->pts_ms = si.pts_ms;
-    s->prog_v_idx++;
-    return CAPY_VIDEO_OK;
-  }
+  if (s->prog_v_idx < s->video.moov_sample_count)
+    return mp4_next_progressive(s, win_data, win_len, win_file_offset, out, 0);
   if (s->v_frag_cursor < s->v_frag_count) {
     const struct mp4_stream_sample *cand = &s->v_frag[s->v_frag_cursor];
     int rc = mp4_stream_check_window(cand, win_len, win_file_offset, s);
@@ -421,19 +431,8 @@ int mp4_stream_next_audio(struct mp4_stream *s, const uint8_t *win_data,
                           struct mp4_stream_sample *out) {
   if (!s || !win_data || !out || !s->header_ready || !s->has_audio)
     return CAPY_VIDEO_ERR_INVALID_ARGUMENT;
-  if (s->prog_a_idx < s->audio.moov_sample_count) {
-    struct mp4_sample_info si;
-    int rc = mp4_get_audio_sample(win_data, win_len, &s->audio, s->prog_a_idx, &si);
-    if (rc != CAPY_VIDEO_OK) return rc;
-    out->file_offset = win_file_offset + (uint64_t)si.offset;
-    out->size = (uint32_t)si.size;
-    out->duration_ms = si.duration_ms;
-    out->is_keyframe = si.is_keyframe;
-    out->dts_ms = si.dts_ms;
-    out->pts_ms = si.pts_ms;
-    s->prog_a_idx++;
-    return CAPY_VIDEO_OK;
-  }
+  if (s->prog_a_idx < s->audio.moov_sample_count)
+    return mp4_next_progressive(s, win_data, win_len, win_file_offset, out, 1);
   if (s->a_frag_cursor < s->a_frag_count) {
     const struct mp4_stream_sample *cand = &s->a_frag[s->a_frag_cursor];
     int rc = mp4_stream_check_window(cand, win_len, win_file_offset, s);
@@ -463,6 +462,10 @@ int mp4_stream_seek_ms(struct mp4_stream *s, const uint8_t *hdr_data,
                        uint64_t *out_file_offset) {
   if (!s || !s->header_ready || !out_file_offset)
     return CAPY_VIDEO_ERR_INVALID_ARGUMENT;
+  if (s->has_video && s->video.moov_sample_count > 0u && hdr_data &&
+      (s->video.stts_off > hdr_len || s->video.stts_len > hdr_len - s->video.stts_off))
+    return CAPY_VIDEO_ERR_TRUNCATED_DATA;
+  s->pending_video.size = s->pending_audio.size = 0u;
   s->v_frag_count = 0u;
   s->v_frag_cursor = 0u;
   s->a_frag_count = 0u;
