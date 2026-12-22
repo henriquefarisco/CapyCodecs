@@ -1,8 +1,8 @@
 # CapyCodecs
 
-Version: 0.2.1
+Version: 0.2.2
 
-> **Status:** `0.2.1-alpha` (abaixo da `1.0`).
+> **Status:** `0.2.2-alpha` (abaixo da `1.0`).
 
 ---
 
