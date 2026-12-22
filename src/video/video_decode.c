@@ -3,6 +3,7 @@
 #include "internal/h264_internal.h"
 #include "internal/mp4_demux.h"
 #include "internal/webm_demux.h"
+#include "internal/webp_internal.h"
 
 static void vid_frame_reset(struct capy_video_frame *f) {
   if (!f) return;
@@ -371,6 +372,43 @@ int capy_video_decode_frame(const uint8_t *data, size_t size,
     return h264_annexb_decode_frame(data, size, frame_index, allocator, lim,
                                     out_frame);
   }
+  if (fmt == CAPY_VIDEO_FORMAT_WEBM) {
+    struct webm_demux w;
+    struct webm_frame_info fi;
+    struct capy_image_limits ilim;
+    struct capy_image_rgba32 rgba;
+    rc = webm_parse_memory(data, size, lim->max_frames, &w);
+    if (rc != CAPY_VIDEO_OK) return rc;
+    if (w.codec != WEBM_CODEC_VP8 && w.codec != WEBM_CODEC_MJPEG) {
+      return CAPY_VIDEO_ERR_UNSUPPORTED_FORMAT;
+    }
+    rc = webm_get_frame(data, size, &w, frame_index, &fi);
+    if (rc != CAPY_VIDEO_OK) return rc;
+    if (fi.offset > size || fi.size > size - fi.offset || fi.size == 0u) {
+      return CAPY_VIDEO_ERR_TRUNCATED_DATA;
+    }
+    ilim.max_width = lim->max_width;
+    ilim.max_height = lim->max_height;
+    ilim.max_output_bytes = lim->max_output_bytes;
+    ilim.max_temporary_bytes = lim->max_temporary_bytes;
+    if (w.codec == WEBM_CODEC_VP8) {
+      /* Reuse CapyCodecs RFC 6386 VP8 intra-keyframe decoder; P-frames
+       * cleanly report CAPY_VIDEO_ERR_UNSUPPORTED_FORMAT. */
+      rc = vid_from_img_err(wp_decode_vp8_chunk(data + fi.offset, fi.size,
+                                                allocator, &ilim, &rgba));
+    } else {
+      rc = vid_from_img_err(capy_jpeg_decode_memory_limited(
+          data + fi.offset, fi.size, allocator, &ilim, &rgba));
+    }
+    if (rc != CAPY_VIDEO_OK) return rc;
+    out_frame->width = rgba.width;
+    out_frame->height = rgba.height;
+    out_frame->delay_ms = fi.delay_ms;
+    out_frame->index = frame_index;
+    out_frame->pixels = rgba.pixels;
+    out_frame->allocator = rgba.allocator;
+    return CAPY_VIDEO_OK;
+  }
 
   {
     const uint8_t *jpg = 0;
@@ -388,17 +426,6 @@ int capy_video_decode_frame(const uint8_t *data, size_t size,
       jpg = data + samp.offset;
       jpg_len = samp.size;
       delay_ms = samp.duration_ms;
-    } else if (fmt == CAPY_VIDEO_FORMAT_WEBM) {
-      struct webm_demux w;
-      struct webm_frame_info fi;
-      rc = webm_parse_memory(data, size, lim->max_frames, &w);
-      if (rc != CAPY_VIDEO_OK) return rc;
-      if (w.codec != WEBM_CODEC_MJPEG) return CAPY_VIDEO_ERR_UNSUPPORTED_FORMAT;
-      rc = webm_get_frame(data, size, &w, frame_index, &fi);
-      if (rc != CAPY_VIDEO_OK) return rc;
-      jpg = data + fi.offset;
-      jpg_len = fi.size;
-      delay_ms = fi.delay_ms;
     } else if (fmt == CAPY_VIDEO_FORMAT_AVI_MJPEG) {
       uint32_t aw, ah, us, cnt;
       rc = vid_avi_walk(data, size, frame_index, lim->max_frames, &aw, &ah, &us,

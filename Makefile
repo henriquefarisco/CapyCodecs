@@ -228,14 +228,14 @@ lint:
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/audio -fsyntax-only tests/audio/test_vorbis_audio_packet.c
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/image -Isrc/audio -Isrc/video -fsyntax-only $(AAC_SRC) $(AAC_TEST_SRC)
 	git -c core.whitespace=cr-at-eol diff --check
-	test "$$(tr -d '\r\n' < VERSION)" = "0.2.0"
+	test "$$(tr -d '\r\n' < VERSION)" = "0.2.1"
 
 security:
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/image -Isrc/audio -Isrc/video -D_FORTIFY_SOURCE=2 -fstack-protector-strong -fPIE -fsyntax-only $(SRC) $(SRC_VIDEO) $(SRC_AUDIO) $(AAC_SRC) $(OGG_SRC) $(VORBIS_SRC)
 
 version-check:
-	test "$$(tr -d '\r\n' < VERSION)" = "0.2.0"
-	grep -q "Version: 0.2.0" README.md
+	test "$$(tr -d '\r\n' < VERSION)" = "0.2.1"
+	grep -q "Version: 0.2.1" README.md
 
 validate: lint security test version-check
 
