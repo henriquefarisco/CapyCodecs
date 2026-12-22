@@ -1,7 +1,7 @@
 #ifndef CAPY_VORBIS_COUPLING_H
 #define CAPY_VORBIS_COUPLING_H
 
-#include "capy_audio.h"
+#include "../capy_audio.h"
 
 #define CAPY_VORBIS_COUPLING_CHANNELS 8u
 #define CAPY_VORBIS_COUPLING_STEPS 256u

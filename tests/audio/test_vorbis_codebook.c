@@ -1,4 +1,4 @@
-#include "vorbis_codebook.h"
+#include "internal/vorbis_codebook.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>

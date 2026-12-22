@@ -68,5 +68,6 @@ void test_ico_decode_bmp_32bpp_alpha(void);
 void test_ico_decode_bmp_24bpp_and_mask(void);
 void test_ico_negatives(void);
 void test_gif_decode(void);
+void test_webp_decode(void);
 
 #endif

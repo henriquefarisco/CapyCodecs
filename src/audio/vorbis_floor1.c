@@ -1,4 +1,4 @@
-#include "vorbis_floor1.h"
+#include "internal/vorbis_floor1.h"
 
 int capy_vorbis_floor1_prepare(const uint16_t *x, size_t count,
     unsigned multiplier, struct capy_vorbis_floor1_plan *out) {

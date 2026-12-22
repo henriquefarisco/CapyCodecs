@@ -1,7 +1,7 @@
-#include "ogg_reader.h"
-#include "vorbis_audio_packet.h"
-#include "vorbis_headers.h"
-#include "vorbis_synthesis.h"
+#include "internal/ogg_reader.h"
+#include "internal/vorbis_audio_packet.h"
+#include "internal/vorbis_headers.h"
+#include "internal/vorbis_synthesis.h"
 
 #include <stdio.h>
 #include <stdlib.h>

@@ -1,4 +1,4 @@
-#include "vorbis_synthesis.h"
+#include "internal/vorbis_synthesis.h"
 
 #include <assert.h>
 #include <stdio.h>

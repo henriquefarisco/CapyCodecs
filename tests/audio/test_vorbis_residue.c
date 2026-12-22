@@ -1,4 +1,4 @@
-#include "vorbis_residue.h"
+#include "internal/vorbis_residue.h"
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>

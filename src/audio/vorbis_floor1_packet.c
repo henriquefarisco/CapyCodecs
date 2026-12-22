@@ -1,4 +1,4 @@
-#include "vorbis_floor1_packet.h"
+#include "internal/vorbis_floor1_packet.h"
 #define R(n) capy_vorbis_bits_read(b,(n))
 static int bad(const struct capy_vorbis_bits *b) {
   return b->error ? b->error : CAPY_AUDIO_ERR_CORRUPT_DATA;

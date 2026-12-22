@@ -1,4 +1,4 @@
-#include "vorbis_mapping.h"
+#include "internal/vorbis_mapping.h"
 
 #define R(n) capy_vorbis_bits_read(bits, (n))
 

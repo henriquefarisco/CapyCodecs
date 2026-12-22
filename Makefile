@@ -3,20 +3,26 @@ CFLAGS ?= -std=c11 -Wall -Wextra -Werror -pedantic -O2 -g
 CPPFLAGS ?=
 LDFLAGS ?=
 BUILD_DIR := build
-SRC := src/image/image.c src/image/bmp_decode.c src/image/png_decode.c src/image/jpeg_decode.c src/image/detect.c src/image/metadata.c src/image/qoi_decode.c src/image/ico_decode.c src/image/gif_decode.c
+include src/image/sources.mk
+SRC := $(addprefix src/image/,$(CAPY_IMAGE_SOURCE_NAMES))
 include src/audio/sources.mk
 include src/video/sources.mk
 SRC_AUDIO := $(addprefix src/audio/,$(CAPY_AUDIO_SOURCE_NAMES))
 SRC_VIDEO := $(addprefix src/video/,$(CAPY_VIDEO_SOURCE_NAMES))
-TEST_SRC := tests/image/test_image_contracts.c tests/image/test_image_common.c tests/image/test_image_abi.c tests/image/test_image_lifecycle.c tests/image/test_bmp.c tests/image/test_png.c tests/image/test_jpeg.c tests/image/test_golden.c tests/image/test_negative.c tests/image/test_alloc_failures.c tests/image/test_inflater_failures.c tests/image/test_limits.c tests/image/test_detect.c tests/image/test_metadata.c tests/image/test_qoi.c tests/image/test_ico.c tests/image/test_gif.c
+TEST_SRC := tests/image/test_image_contracts.c tests/image/test_image_common.c tests/image/test_image_abi.c tests/image/test_image_lifecycle.c tests/image/test_bmp.c tests/image/test_png.c tests/image/test_jpeg.c tests/image/test_golden.c tests/image/test_negative.c tests/image/test_alloc_failures.c tests/image/test_inflater_failures.c tests/image/test_limits.c tests/image/test_detect.c tests/image/test_metadata.c tests/image/test_qoi.c tests/image/test_ico.c tests/image/test_gif.c tests/image/test_webp.c
 TEST_BIN := $(BUILD_DIR)/test_image_contracts
 AUDIO_TEST_SRC := tests/audio/test_audio_contracts.c
 AUDIO_TEST_BIN := $(BUILD_DIR)/test_audio_contracts
 VIDEO_TEST_SRC := tests/video/test_video_contracts.c
 VIDEO_TEST_BIN := $(BUILD_DIR)/test_video_contracts
+VIDEO_H264_TEST_SRC := tests/video/test_video_h264_containers.c tests/video/test_mp4_fragments.c
+VIDEO_H264_TEST_BIN := $(BUILD_DIR)/test_video_h264_containers
 OGG_SRC := src/audio/ogg_reader.c
 OGG_TEST_SRC := tests/audio/test_ogg_reader.c
 OGG_TEST_BIN := $(BUILD_DIR)/test_ogg_reader
+AAC_SRC := $(addprefix src/audio/,$(CAPY_AUDIO_AAC_SRCS))
+AAC_TEST_SRC := tests/audio/test_aac_decode.c
+AAC_TEST_BIN := $(BUILD_DIR)/test_aac_decode
 VORBIS_SRC := src/audio/vorbis_headers.c src/audio/vorbis_codebook.c src/audio/vorbis_setup.c src/audio/vorbis_huffman.c src/audio/vorbis_vq.c src/audio/vorbis_floor1.c src/audio/vorbis_floor1_packet.c
 VORBIS_SRC += src/audio/vorbis_residue.c
 VORBIS_SRC += src/audio/vorbis_coupling.c
@@ -28,7 +34,7 @@ VORBIS_SRC += src/audio/vorbis_window.c
 VORBIS_SRC += src/audio/vorbis_mdct.c
 VORBIS_SRC += src/audio/vorbis_synthesis.c
 VORBIS_SRC += src/audio/vorbis_audio_packet.c
-VORBIS_HEADERS := $(VORBIS_SRC:.c=.h) src/audio/capy_audio.h
+VORBIS_HEADERS := $(addprefix src/audio/internal/,$(notdir $(VORBIS_SRC:.c=.h))) src/audio/capy_audio.h
 VORBIS_TEST_SRC := tests/audio/test_vorbis_headers.c
 VORBIS_TEST_BIN := $(BUILD_DIR)/test_vorbis_headers
 BOOK_TEST_BIN := $(BUILD_DIR)/test_vorbis_codebook
@@ -86,35 +92,43 @@ $(AUDIO_TEST_BIN): $(SRC_AUDIO) $(AUDIO_TEST_SRC) src/audio/capy_audio.h | $(BUI
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/audio $(SRC_AUDIO) $(AUDIO_TEST_SRC) $(LDFLAGS) -o $@
 	chmod 755 $@
 
-$(VIDEO_TEST_BIN): $(SRC) $(SRC_VIDEO) $(VIDEO_TEST_SRC) src/video/capy_video.h | $(BUILD_DIR)
+$(VIDEO_TEST_BIN): $(SRC) $(SRC_VIDEO) $(VIDEO_TEST_SRC) src/video/capy_video.h src/video/internal/mp4_demux.h src/video/internal/webm_demux.h src/video/internal/h264_internal.h | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/image -Isrc/video $(SRC) $(SRC_VIDEO) $(VIDEO_TEST_SRC) $(LDFLAGS) -o $@
 	chmod 755 $@
 
-$(OGG_TEST_BIN): $(OGG_SRC) $(OGG_TEST_SRC) src/audio/ogg_reader.h src/audio/capy_audio.h | $(BUILD_DIR)
+$(VIDEO_H264_TEST_BIN): $(SRC) $(SRC_VIDEO) $(VIDEO_H264_TEST_SRC) src/video/capy_video.h src/video/internal/mp4_demux.h src/video/internal/webm_demux.h src/video/internal/h264_internal.h | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/image -Isrc/video $(SRC) $(SRC_VIDEO) $(VIDEO_H264_TEST_SRC) $(LDFLAGS) -o $@
+	chmod 755 $@
+
+$(OGG_TEST_BIN): $(OGG_SRC) $(OGG_TEST_SRC) src/audio/internal/ogg_reader.h src/audio/capy_audio.h | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/audio $(OGG_SRC) $(OGG_TEST_SRC) $(LDFLAGS) -o $@
 	chmod 755 $@
 
-$(VORBIS_TEST_BIN): $(VORBIS_SRC) $(VORBIS_TEST_SRC) src/audio/vorbis_headers.h src/audio/capy_audio.h src/audio/audio.c | $(BUILD_DIR)
+$(AAC_TEST_BIN): $(AAC_SRC) src/audio/aac_decode.h src/audio/internal/aac_tables.h src/video/mp4_demux.c src/video/mp4_audio_demux.c src/video/mp4_stream.c src/video/internal/mp4_demux.h $(AAC_TEST_SRC) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/image -Isrc/audio -Isrc/video $(AAC_SRC) src/video/mp4_demux.c src/video/mp4_audio_demux.c src/video/mp4_stream.c $(AAC_TEST_SRC) $(LDFLAGS) -o $@
+	chmod 755 $@
+
+$(VORBIS_TEST_BIN): $(VORBIS_SRC) $(VORBIS_TEST_SRC) src/audio/internal/vorbis_headers.h src/audio/capy_audio.h src/audio/audio.c | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/audio src/audio/audio.c $(VORBIS_SRC) $(VORBIS_TEST_SRC) $(LDFLAGS) -o $@
 	chmod 755 $@
 
-$(BOOK_TEST_BIN): src/audio/vorbis_codebook.c src/audio/vorbis_codebook.h tests/audio/test_vorbis_codebook.c src/audio/capy_audio.h | $(BUILD_DIR)
+$(BOOK_TEST_BIN): src/audio/vorbis_codebook.c src/audio/internal/vorbis_codebook.h tests/audio/test_vorbis_codebook.c src/audio/capy_audio.h | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/audio src/audio/vorbis_codebook.c tests/audio/test_vorbis_codebook.c $(LDFLAGS) -o $@
 	chmod 755 $@
 
-$(SETUP_TEST_BIN): $(VORBIS_SRC) src/audio/vorbis_setup.h src/audio/vorbis_codebook.h tests/audio/test_vorbis_setup.c | $(BUILD_DIR)
+$(SETUP_TEST_BIN): $(VORBIS_SRC) src/audio/internal/vorbis_setup.h src/audio/internal/vorbis_codebook.h tests/audio/test_vorbis_setup.c | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/audio $(VORBIS_SRC) tests/audio/test_vorbis_setup.c $(LDFLAGS) -o $@
 	chmod 755 $@
 
-$(HUFFMAN_TEST_BIN): src/audio/vorbis_codebook.c src/audio/vorbis_codebook.h src/audio/vorbis_huffman.c src/audio/vorbis_huffman.h tests/audio/test_vorbis_huffman.c | $(BUILD_DIR)
+$(HUFFMAN_TEST_BIN): src/audio/vorbis_codebook.c src/audio/internal/vorbis_codebook.h src/audio/vorbis_huffman.c src/audio/internal/vorbis_huffman.h tests/audio/test_vorbis_huffman.c | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/audio src/audio/vorbis_codebook.c src/audio/vorbis_huffman.c tests/audio/test_vorbis_huffman.c $(LDFLAGS) -o $@
 	chmod 755 $@
 
-$(VQ_TEST_BIN): src/audio/vorbis_codebook.c src/audio/vorbis_codebook.h src/audio/vorbis_vq.c src/audio/vorbis_vq.h tests/audio/test_vorbis_vq.c | $(BUILD_DIR)
+$(VQ_TEST_BIN): src/audio/vorbis_codebook.c src/audio/internal/vorbis_codebook.h src/audio/vorbis_vq.c src/audio/internal/vorbis_vq.h tests/audio/test_vorbis_vq.c | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/audio src/audio/vorbis_codebook.c src/audio/vorbis_vq.c tests/audio/test_vorbis_vq.c $(LDFLAGS) -o $@
 	chmod 755 $@
 
-$(FLOOR1_TEST_BIN): src/audio/vorbis_floor1.c src/audio/vorbis_floor1.h src/audio/capy_audio.h tests/audio/test_vorbis_floor1.c | $(BUILD_DIR)
+$(FLOOR1_TEST_BIN): src/audio/vorbis_floor1.c src/audio/internal/vorbis_floor1.h src/audio/capy_audio.h tests/audio/test_vorbis_floor1.c | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/audio src/audio/vorbis_floor1.c tests/audio/test_vorbis_floor1.c $(LDFLAGS) -o $@
 	chmod 755 $@
 
@@ -128,15 +142,15 @@ $(RESIDUE_TEST_BIN): $(VORBIS_SRC) $(VORBIS_HEADERS) tests/audio/test_vorbis_res
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/audio $(VORBIS_SRC) tests/audio/test_vorbis_residue.c $(LDFLAGS) -o $@
 	chmod 755 $@
 
-$(COUPLING_TEST_BIN): src/audio/vorbis_coupling.c src/audio/vorbis_coupling.h src/audio/capy_audio.h tests/audio/test_vorbis_coupling.c | $(BUILD_DIR)
+$(COUPLING_TEST_BIN): src/audio/vorbis_coupling.c src/audio/internal/vorbis_coupling.h src/audio/capy_audio.h tests/audio/test_vorbis_coupling.c | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/audio src/audio/vorbis_coupling.c tests/audio/test_vorbis_coupling.c $(LDFLAGS) -o $@
 	chmod 755 $@
 
-$(FLOOR_GAIN_TEST_BIN): src/audio/vorbis_floor1_gain.c src/audio/vorbis_floor1_gain.h src/audio/vorbis_floor1.h src/audio/capy_audio.h tests/audio/test_vorbis_floor1_gain.c | $(BUILD_DIR)
+$(FLOOR_GAIN_TEST_BIN): src/audio/vorbis_floor1_gain.c src/audio/internal/vorbis_floor1_gain.h src/audio/internal/vorbis_floor1.h src/audio/capy_audio.h tests/audio/test_vorbis_floor1_gain.c | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/audio src/audio/vorbis_floor1_gain.c tests/audio/test_vorbis_floor1_gain.c $(LDFLAGS) -o $@
 	chmod 755 $@
 
-$(MAPPING_TEST_BIN): src/audio/vorbis_mapping.c src/audio/vorbis_mapping.h src/audio/vorbis_codebook.c src/audio/vorbis_codebook.h src/audio/capy_audio.h tests/audio/test_vorbis_mapping.c | $(BUILD_DIR)
+$(MAPPING_TEST_BIN): src/audio/vorbis_mapping.c src/audio/internal/vorbis_mapping.h src/audio/vorbis_codebook.c src/audio/internal/vorbis_codebook.h src/audio/capy_audio.h tests/audio/test_vorbis_mapping.c | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/audio src/audio/vorbis_codebook.c src/audio/vorbis_mapping.c tests/audio/test_vorbis_mapping.c $(LDFLAGS) -o $@
 	chmod 755 $@
 
@@ -144,15 +158,15 @@ $(RESIDUE_DECODE_TEST_BIN): $(VORBIS_SRC) $(VORBIS_HEADERS) tests/audio/test_vor
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/audio $(VORBIS_SRC) tests/audio/test_vorbis_residue_decode.c $(LDFLAGS) -o $@
 	chmod 755 $@
 
-$(VORBIS_PACKET_TEST_BIN): src/audio/vorbis_packet.c src/audio/vorbis_packet.h src/audio/vorbis_codebook.c src/audio/vorbis_setup.h tests/audio/test_vorbis_packet.c | $(BUILD_DIR)
+$(VORBIS_PACKET_TEST_BIN): src/audio/vorbis_packet.c src/audio/internal/vorbis_packet.h src/audio/vorbis_codebook.c src/audio/internal/vorbis_setup.h tests/audio/test_vorbis_packet.c | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/audio src/audio/vorbis_codebook.c src/audio/vorbis_packet.c tests/audio/test_vorbis_packet.c $(LDFLAGS) -o $@
 	chmod 755 $@
 
-$(VORBIS_WINDOW_TEST_BIN): src/audio/vorbis_window.c src/audio/vorbis_window.h src/audio/vorbis_packet.h tests/audio/test_vorbis_window.c | $(BUILD_DIR)
+$(VORBIS_WINDOW_TEST_BIN): src/audio/vorbis_window.c src/audio/internal/vorbis_window.h src/audio/internal/vorbis_packet.h tests/audio/test_vorbis_window.c | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/audio src/audio/vorbis_window.c tests/audio/test_vorbis_window.c $(LDFLAGS) -lm -o $@
 	chmod 755 $@
 
-$(VORBIS_MDCT_TEST_BIN): src/audio/vorbis_mdct.c src/audio/vorbis_mdct.h src/audio/vorbis_window.h tests/audio/test_vorbis_mdct.c | $(BUILD_DIR)
+$(VORBIS_MDCT_TEST_BIN): src/audio/vorbis_mdct.c src/audio/internal/vorbis_mdct.h src/audio/internal/vorbis_window.h tests/audio/test_vorbis_mdct.c | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/audio src/audio/vorbis_mdct.c tests/audio/test_vorbis_mdct.c $(LDFLAGS) -lm -o $@
 	chmod 755 $@
 
@@ -164,10 +178,11 @@ $(VORBIS_AUDIO_PACKET_TEST_BIN): $(VORBIS_SRC) $(VORBIS_HEADERS) tests/audio/tes
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/audio $(VORBIS_SRC) tests/audio/test_vorbis_audio_packet.c $(LDFLAGS) -o $@
 	chmod 755 $@
 
-test: $(TEST_BIN) $(AUDIO_TEST_BIN) $(VIDEO_TEST_BIN) $(OGG_TEST_BIN) $(VORBIS_TEST_BIN) $(BOOK_TEST_BIN) $(SETUP_TEST_BIN) $(HUFFMAN_TEST_BIN) $(VQ_TEST_BIN) $(FLOOR1_TEST_BIN) $(FLOOR_PACKET_TEST_BIN) $(RESIDUE_TEST_BIN) $(COUPLING_TEST_BIN) $(FLOOR_GAIN_TEST_BIN) $(MAPPING_TEST_BIN) $(RESIDUE_DECODE_TEST_BIN) $(VORBIS_PACKET_TEST_BIN) $(VORBIS_WINDOW_TEST_BIN) $(VORBIS_MDCT_TEST_BIN) $(VORBIS_SYNTHESIS_TEST_BIN) $(VORBIS_AUDIO_PACKET_TEST_BIN)
+test: $(TEST_BIN) $(AUDIO_TEST_BIN) $(VIDEO_TEST_BIN) $(VIDEO_H264_TEST_BIN) $(OGG_TEST_BIN) $(VORBIS_TEST_BIN) $(BOOK_TEST_BIN) $(SETUP_TEST_BIN) $(HUFFMAN_TEST_BIN) $(VQ_TEST_BIN) $(FLOOR1_TEST_BIN) $(FLOOR_PACKET_TEST_BIN) $(RESIDUE_TEST_BIN) $(COUPLING_TEST_BIN) $(FLOOR_GAIN_TEST_BIN) $(MAPPING_TEST_BIN) $(RESIDUE_DECODE_TEST_BIN) $(VORBIS_PACKET_TEST_BIN) $(VORBIS_WINDOW_TEST_BIN) $(VORBIS_MDCT_TEST_BIN) $(VORBIS_SYNTHESIS_TEST_BIN) $(VORBIS_AUDIO_PACKET_TEST_BIN) $(AAC_TEST_BIN)
 	$(TEST_BIN)
 	$(AUDIO_TEST_BIN)
 	$(VIDEO_TEST_BIN)
+	$(VIDEO_H264_TEST_BIN)
 	$(OGG_TEST_BIN)
 	$(VORBIS_TEST_BIN)
 	$(BOOK_TEST_BIN)
@@ -186,10 +201,12 @@ test: $(TEST_BIN) $(AUDIO_TEST_BIN) $(VIDEO_TEST_BIN) $(OGG_TEST_BIN) $(VORBIS_T
 	$(VORBIS_MDCT_TEST_BIN)
 	$(VORBIS_SYNTHESIS_TEST_BIN)
 	$(VORBIS_AUDIO_PACKET_TEST_BIN)
+	$(AAC_TEST_BIN)
 
 lint:
 	$(CC) $(CPPFLAGS) $(CFLAGS) -fsyntax-only $(SRC) $(TEST_SRC)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/image -Isrc/video -fsyntax-only $(SRC_VIDEO) $(VIDEO_TEST_SRC)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/image -Isrc/video -fsyntax-only $(VIDEO_H264_TEST_SRC)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/audio -fsyntax-only $(SRC_AUDIO) $(AUDIO_TEST_SRC)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/audio -fsyntax-only $(OGG_SRC) $(OGG_TEST_SRC)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/audio -fsyntax-only $(VORBIS_SRC) $(VORBIS_TEST_SRC)
@@ -209,15 +226,16 @@ lint:
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/audio -fsyntax-only tests/audio/test_vorbis_mdct.c
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/audio -fsyntax-only tests/audio/test_vorbis_synthesis.c
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/audio -fsyntax-only tests/audio/test_vorbis_audio_packet.c
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/image -Isrc/audio -Isrc/video -fsyntax-only $(AAC_SRC) $(AAC_TEST_SRC)
 	git -c core.whitespace=cr-at-eol diff --check
-	test "$$(tr -d '\r\n' < VERSION)" = "0.2.0"
+	test "$$(tr -d '\r\n' < VERSION)" = "0.2.1"
 
 security:
-	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/image -Isrc/video -D_FORTIFY_SOURCE=2 -fstack-protector-strong -fPIE -fsyntax-only $(SRC) $(SRC_VIDEO) $(SRC_AUDIO) $(OGG_SRC) $(VORBIS_SRC)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/image -Isrc/audio -Isrc/video -D_FORTIFY_SOURCE=2 -fstack-protector-strong -fPIE -fsyntax-only $(SRC) $(SRC_VIDEO) $(SRC_AUDIO) $(AAC_SRC) $(OGG_SRC) $(VORBIS_SRC)
 
 version-check:
-	test "$$(tr -d '\r\n' < VERSION)" = "0.2.0"
-	grep -q "Version: 0.2.0" README.md
+	test "$$(tr -d '\r\n' < VERSION)" = "0.2.1"
+	grep -q "Version: 0.2.1" README.md
 
 validate: lint security test version-check
 
@@ -226,14 +244,14 @@ validate: lint security test version-check
 .PHONY: vorbis-benchmark
 .PHONY: vorbis-pcm-reference-test
 .PHONY: vorbis-decode-test
-$(BUILD_DIR)/test_vorbis_decode: $(SRC_AUDIO) $(VORBIS_HEADERS) src/audio/vorbis_decode.h tests/audio/test_vorbis_decode.c | $(BUILD_DIR)
+$(BUILD_DIR)/test_vorbis_decode: $(SRC_AUDIO) $(VORBIS_HEADERS) src/audio/internal/vorbis_decode.h tests/audio/test_vorbis_decode.c | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/audio $(SRC_AUDIO) tests/audio/test_vorbis_decode.c $(LDFLAGS) -o $@
 
 vorbis-decode-test: $(BUILD_DIR)/test_vorbis_decode
 	python3 -B tests/audio/test_vorbis_decode_reference.py $(BUILD_DIR)/test_vorbis_decode
 vorbis-benchmark: $(BUILD_DIR)/bench_vorbis_primitives
 
-$(BUILD_DIR)/bench_vorbis_primitives: src/audio/vorbis_codebook.c src/audio/vorbis_vq.c src/audio/vorbis_floor1.c src/audio/vorbis_window.c src/audio/vorbis_mdct.c src/audio/vorbis_codebook.h src/audio/vorbis_vq.h src/audio/vorbis_floor1.h src/audio/vorbis_window.h src/audio/vorbis_mdct.h tests/audio/bench_vorbis_primitives.c | $(BUILD_DIR)
+$(BUILD_DIR)/bench_vorbis_primitives: src/audio/vorbis_codebook.c src/audio/vorbis_vq.c src/audio/vorbis_floor1.c src/audio/vorbis_window.c src/audio/vorbis_mdct.c src/audio/internal/vorbis_codebook.h src/audio/internal/vorbis_vq.h src/audio/internal/vorbis_floor1.h src/audio/internal/vorbis_window.h src/audio/internal/vorbis_mdct.h tests/audio/bench_vorbis_primitives.c | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/audio src/audio/vorbis_codebook.c src/audio/vorbis_vq.c src/audio/vorbis_floor1.c src/audio/vorbis_window.c src/audio/vorbis_mdct.c tests/audio/bench_vorbis_primitives.c $(LDFLAGS) -o $@
 
 vorbis-reference-test: | $(BUILD_DIR)

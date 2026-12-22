@@ -23,6 +23,9 @@ static void test_expect_meta(const uint8_t *data, size_t size, int rc,
 }
 
 void test_metadata_query(void) {
+  static const uint8_t lossless_jpeg[] = {
+      0xFFu, 0xD8u, 0xFFu, 0xC3u, 0x00u, 0x0Bu, 0x08u, 0x00u,
+      0x01u, 0x00u, 0x01u, 0x01u, 0x01u, 0x11u, 0x00u};
   static const uint8_t progressive_jpeg[] = {
       0xFFu, 0xD8u, 0xFFu, 0xC2u, 0x00u, 0x0Bu, 0x08u, 0x00u,
       0x01u, 0x00u, 0x01u, 0x01u, 0x01u, 0x11u, 0x00u};
@@ -84,9 +87,11 @@ void test_metadata_query(void) {
                    sizeof(test_fixture_bmp_truncated_header),
                    CAPY_IMAGE_ERR_TRUNCATED_DATA, CAPY_IMAGE_FORMAT_UNKNOWN, 0u,
                    0u, 0u, 0u, 0u);
-  test_expect_meta(progressive_jpeg, sizeof(progressive_jpeg),
+  test_expect_meta(lossless_jpeg, sizeof(lossless_jpeg),
                    CAPY_IMAGE_ERR_UNSUPPORTED_FORMAT, CAPY_IMAGE_FORMAT_UNKNOWN,
                    0u, 0u, 0u, 0u, 0u);
+  test_expect_meta(progressive_jpeg, sizeof(progressive_jpeg),
+                   CAPY_IMAGE_OK, CAPY_IMAGE_FORMAT_JPEG, 1u, 1u, 1u, 8u, 0u);
 
   /* NULL arguments are rejected without dereferencing the missing pointer. */
   {

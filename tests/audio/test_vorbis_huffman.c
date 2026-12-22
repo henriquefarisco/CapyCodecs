@@ -1,4 +1,4 @@
-#include "vorbis_huffman.h"
+#include "internal/vorbis_huffman.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>

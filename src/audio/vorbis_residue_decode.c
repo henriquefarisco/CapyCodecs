@@ -1,4 +1,4 @@
-#include "vorbis_residue_decode.h"
+#include "internal/vorbis_residue_decode.h"
 
 #include <float.h>
 

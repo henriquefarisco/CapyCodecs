@@ -1,4 +1,4 @@
-#include "vorbis_vq.h"
+#include "internal/vorbis_vq.h"
 #include <assert.h>
 #include <float.h>
 #include <math.h>

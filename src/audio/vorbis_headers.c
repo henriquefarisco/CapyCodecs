@@ -1,4 +1,4 @@
-#include "vorbis_headers.h"
+#include "internal/vorbis_headers.h"
 
 static uint32_t le32(const uint8_t *p) {
   return (uint32_t)p[0] | (uint32_t)p[1] << 8 |

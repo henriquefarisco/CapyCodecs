@@ -1,6 +1,6 @@
-#include "vorbis_decode.h"
-#include "vorbis_headers.h"
-#include "ogg_reader.h"
+#include "internal/vorbis_decode.h"
+#include "internal/vorbis_headers.h"
+#include "internal/ogg_reader.h"
 
 /* Metadata query validates Ogg framing/CRC, header signatures and identification,
  * not entropy/setup support. Only decode establishes PCM decodability. */

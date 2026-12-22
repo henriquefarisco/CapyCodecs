@@ -1,4 +1,4 @@
-#include "vorbis_floor1.h"
+#include "internal/vorbis_floor1.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>

@@ -1,4 +1,4 @@
-#include "vorbis_huffman.h"
+#include "internal/vorbis_huffman.h"
 #define EMPTY UINT32_MAX
 static void empty(struct capy_vorbis_huffman_node *node) {
   node->child[0] = node->child[1] = node->symbol = EMPTY;

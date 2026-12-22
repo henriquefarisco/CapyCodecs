@@ -1,4 +1,4 @@
-#include "ogg_reader.h"
+#include "internal/ogg_reader.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>

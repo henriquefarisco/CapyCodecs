@@ -1,4 +1,4 @@
-#include "vorbis_packet.h"
+#include "internal/vorbis_packet.h"
 
 #include <assert.h>
 #include <stdio.h>

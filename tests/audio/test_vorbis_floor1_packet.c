@@ -1,4 +1,4 @@
-#include "vorbis_floor1_packet.h"
+#include "internal/vorbis_floor1_packet.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
