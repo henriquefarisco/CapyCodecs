@@ -17,7 +17,8 @@ enum capy_video_format {
   CAPY_VIDEO_FORMAT_MP4_H264 = 5,
   CAPY_VIDEO_FORMAT_MP4_MJPEG = 6,
   CAPY_VIDEO_FORMAT_ANNEXB_H264 = 7,
-  CAPY_VIDEO_FORMAT_WEBM = 8
+  CAPY_VIDEO_FORMAT_WEBM = 8,
+  CAPY_VIDEO_FORMAT_MP4_VP9 = 9
 };
 
 enum capy_video_error {
@@ -85,5 +86,23 @@ int capy_video_session_next_frame(struct capy_video_session *session,
 int capy_video_session_seek(struct capy_video_session *session,
                             uint32_t target_frame);
 void capy_video_session_close(struct capy_video_session *session);
+
+/* Additive streaming status classification & honest codec capability queries. */
+enum capy_video_stream_status {
+  CAPY_VIDEO_STREAM_OK = 0,
+  CAPY_VIDEO_STREAM_NEED_DATA = 1,
+  CAPY_VIDEO_STREAM_EOF = 2,
+  CAPY_VIDEO_STREAM_INVALID = -1,
+  CAPY_VIDEO_STREAM_QUOTA = -2
+};
+
+#define CAPY_VIDEO_EXT_AUDIO_AAC_LC 0x00000001u
+#define CAPY_VIDEO_EXT_AUDIO_VORBIS_WEBM 0x00000002u
+
+int capy_video_stream_classify(int err);
+int capy_video_codec_supported(const char *codec_name);
+int capy_video_can_play_mime(const char *mime, const char *codecs);
+int capy_video_can_play_mime_ex(const char *mime, const char *codecs,
+                                uint32_t extra_audio_mask);
 
 #endif /* CAPY_CODECS_VIDEO_H */

@@ -199,15 +199,28 @@ int h264_next_avcc_nal(const uint8_t *data, size_t size, size_t *pos,
   return 1;
 }
 
-static void h264_skip_scaling_list(struct h264_bs *bs, int sz) {
-  int last = 8, next = 8, j;
-  for (j = 0; j < sz && !bs->error; ++j) {
-    if (next != 0) {
-      int32_t delta = h264_bs_read_se(bs);
-      next = (last + delta + 256) & 255;
-    }
-    last = (next == 0) ? last : next;
+static int h264_bs_more_rbsp_data(struct h264_bs *bs) {
+  int rem = bs->bit_cnt;
+  uint64_t mask = (rem >= 64) ? ~0ULL : (((uint64_t)1u << rem) - 1u);
+  uint64_t v = (rem > 0) ? (bs->bit_buf & mask) : 0ULL;
+  int ones = 0;
+  size_t pos = bs->byte_pos;
+  uint32_t zcnt = bs->zero_cnt;
+  if (bs->error) return 0;
+  while (v != 0ULL && ones < 2) {
+    v &= (v - 1ULL);
+    ones++;
   }
+  while (pos < bs->size && ones < 2) {
+    uint8_t b = bs->data[pos++];
+    if (zcnt == 2u && b == 0x03u) { zcnt = 0u; continue; }
+    if (b == 0x00u) zcnt++; else zcnt = 0u;
+    while (b != 0u && ones < 2) {
+      b = (uint8_t)(b & (uint8_t)(b - 1u));
+      ones++;
+    }
+  }
+  return ones >= 2;
 }
 
 static void h264_parse_vui(struct h264_bs *bs, struct h264_sps *s) {
@@ -252,6 +265,9 @@ int h264_parse_sps(const uint8_t *nal, size_t len, struct h264_sps *out) {
   out->matrix_coeffs = 6u; /* BT.601 default */
   out->fps_num = 25u;
   out->fps_den = 1u;
+  out->has_scaling_matrix = 0u;
+  out->scaling_list_present = 0u;
+  h264_fill_flat_scaling(out->scaling_list_4x4, out->scaling_list_8x8);
   out->crop_left = 0u;
   out->crop_right = 0u;
   out->crop_top = 0u;
@@ -285,9 +301,19 @@ int h264_parse_sps(const uint8_t *nal, size_t len, struct h264_sps *out) {
     }
     if (h264_bs_read_u1(&bs)) { /* seq_scaling_matrix_present_flag */
       int i;
+      out->has_scaling_matrix = 1u;
       for (i = 0; i < 8 && !bs.error; ++i) {
         if (h264_bs_read_u1(&bs)) {
-          h264_skip_scaling_list(&bs, i < 6 ? 16 : 64);
+          int use_def = 0;
+          out->scaling_list_present |= (uint8_t)(1u << i);
+          if (i < 6) {
+            h264_parse_scaling_list(&bs, out->scaling_list_4x4[i], 16, i >= 3, &use_def);
+          } else {
+            h264_parse_scaling_list(&bs, out->scaling_list_8x8[i - 6], 64, i == 7, &use_def);
+          }
+        } else {
+          h264_apply_scaling_fallback(out->scaling_list_4x4, out->scaling_list_8x8,
+                                      i, 0, 0, 0);
         }
       }
     }
@@ -395,10 +421,37 @@ int h264_parse_pps(const uint8_t *nal, size_t len, struct h264_pps *out) {
   out->chroma_qp_index_offset = (int8_t)cqp;
   out->second_chroma_qp_index_offset = (int8_t)cqp;
   out->transform_8x8_mode_flag = 0u;
+  out->has_scaling_matrix = 0u;
+  out->scaling_list_present = 0u;
+  h264_fill_flat_scaling(out->scaling_list_4x4, out->scaling_list_8x8);
   out->deblocking_control_present = (uint8_t)h264_bs_read_u1(&bs);
   out->constrained_intra_pred = (uint8_t)h264_bs_read_u1(&bs);
   out->redundant_pic_cnt_present = (uint8_t)h264_bs_read_u1(&bs);
   if (bs.error) return CAPY_VIDEO_ERR_CORRUPT_DATA;
+  if (h264_bs_more_rbsp_data(&bs)) {
+    out->transform_8x8_mode_flag = (uint8_t)h264_bs_read_u1(&bs);
+    if (h264_bs_read_u1(&bs)) { /* pic_scaling_matrix_present_flag */
+      int n = 6 + (out->transform_8x8_mode_flag ? 2 : 0);
+      int i;
+      out->has_scaling_matrix = 1u;
+      for (i = 0; i < n && !bs.error; ++i) {
+        if (h264_bs_read_u1(&bs)) {
+          int use_def = 0;
+          out->scaling_list_present |= (uint8_t)(1u << i);
+          if (i < 6) {
+            h264_parse_scaling_list(&bs, out->scaling_list_4x4[i], 16, i >= 3, &use_def);
+          } else {
+            h264_parse_scaling_list(&bs, out->scaling_list_8x8[i - 6], 64, i == 7, &use_def);
+          }
+        }
+      }
+    }
+    {
+      int32_t cqp2 = h264_bs_read_se(&bs);
+      if (bs.error || cqp2 < -12 || cqp2 > 12) return CAPY_VIDEO_ERR_CORRUPT_DATA;
+      out->second_chroma_qp_index_offset = (int8_t)cqp2;
+    }
+  }
   out->valid = 1;
   return CAPY_VIDEO_OK;
 }
@@ -583,7 +636,14 @@ int h264_parse_slice_header(struct h264_bs *bs, uint8_t nal_hdr,
       while (guard++ < 32 && !bs->error) {
         uint32_t op = h264_bs_read_ue(bs);
         if (op == 0u) break;
-        if (op == 1u || op == 2u || op == 4u) (void)h264_bs_read_ue(bs);
+        if (op == 1u) {
+          uint32_t diff = h264_bs_read_ue(bs) + 1u;
+          uint32_t max_fn = 1u << sps->log2_max_frame_num;
+          uint32_t pic_num = (out->frame_num + max_fn - (diff % max_fn)) % max_fn;
+          if (out->mmco_unmark_count < H264_MAX_REFS) {
+            out->mmco_unmark_pic_num[out->mmco_unmark_count++] = pic_num;
+          }
+        } else if (op == 2u || op == 4u) (void)h264_bs_read_ue(bs);
         else if (op == 3u || op == 6u) {
           (void)h264_bs_read_ue(bs);
           (void)h264_bs_read_ue(bs);

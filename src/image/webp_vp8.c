@@ -321,8 +321,11 @@ static void vp8_pred_4x4(uint8_t *dst, uint32_t stride, int mode,
     for (y = 0; y < 4; ++y)
       for (x = 0; x < 4; ++x) {
         int k = x + (y >> 1);
-        dst[(uint32_t)y * stride + (uint32_t)x] =
-            (y & 1) ? vp8_avg3(a[k], a[k + 1], a[k + 2]) : vp8_avg2(a[k], a[k + 1]);
+        uint8_t v = (y == 2 && x == 3) ? vp8_avg3(a[4], a[5], a[6])
+                  : (y == 3 && x == 3) ? vp8_avg3(a[5], a[6], a[7])
+                  : (y & 1) ? vp8_avg3(a[k], a[k + 1], a[k + 2])
+                  : vp8_avg2(a[k], a[k + 1]);
+        dst[(uint32_t)y * stride + (uint32_t)x] = v;
       }
   } else if (mode == 8) { /* B_HD */
     uint8_t e[9];

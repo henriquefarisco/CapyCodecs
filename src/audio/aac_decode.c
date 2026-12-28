@@ -120,6 +120,8 @@ static void aac_imdct(struct capy_aac_dec *dec, const float *spec, float *out,
 
 /* ---- Initialization ---- */
 
+int capy_aac_codec_supported(void) { return 1; }
+
 int capy_aac_init(struct capy_aac_dec *dec, uint32_t sample_rate,
                   uint8_t channels) {
   uint32_t i;

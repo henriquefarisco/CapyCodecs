@@ -32,7 +32,11 @@ uint32_t capy_audio_codec_features(void) {
          CAPY_AUDIO_FEATURE_INTERLEAVED_OUTPUT |
          CAPY_AUDIO_FEATURE_ALLOCATOR_INJECTION |
          CAPY_AUDIO_FEATURE_PER_CALL_LIMITS | CAPY_AUDIO_FEATURE_METADATA |
-         CAPY_AUDIO_FEATURE_OGG_VORBIS_DECODE;
+         CAPY_AUDIO_FEATURE_OGG_VORBIS_DECODE
+#ifdef CAPY_AUDIO_ENABLE_FLAC
+         | CAPY_AUDIO_FEATURE_FLAC_DECODE
+#endif
+      ;
 }
 
 void capy_audio_default_limits(struct capy_audio_limits *limits) {
@@ -56,6 +60,10 @@ int capy_audio_detect_memory(const uint8_t *data, size_t size,
   if (size >= 4u && data[0] == 'O' && data[1] == 'g' && data[2] == 'g' && data[3] == 'S') {
     /* Container detection only; query/decode validates Vorbis and page CRCs. */
     *out_container = CAPY_AUDIO_CONTAINER_OGG_VORBIS;
+    return CAPY_AUDIO_OK;
+  }
+  if (size >= 4u && data[0] == 'f' && data[1] == 'L' && data[2] == 'a' && data[3] == 'C') {
+    *out_container = CAPY_AUDIO_CONTAINER_FLAC;
     return CAPY_AUDIO_OK;
   }
   if (size < 12u) {
@@ -104,6 +112,36 @@ const char *capy_audio_sample_format_name(enum capy_audio_sample_format format) 
     return "f32le";
   }
   return "unknown";
+}
+
+static char capy_audio_lower(char c) {
+  return (c >= 'A' && c <= 'Z') ? (char)(c + ('a' - 'A')) : c;
+}
+
+static int capy_audio_ieq(const char *a, const char *b) {
+  size_t i = 0u;
+  while (a[i] != '\0' && b[i] != '\0') {
+    if (capy_audio_lower(a[i]) != capy_audio_lower(b[i])) return 0;
+    i++;
+  }
+  return a[i] == b[i];
+}
+
+int capy_audio_codec_supported(const char *codec_name) {
+  if (!codec_name) return 0;
+  /* Only decoders linked in capy-codec-audio with verified tests.
+   * AAC-LC, FLAC, and WebM Vorbis are userland-only unless explicitly enabled. */
+  if (capy_audio_ieq(codec_name, "wav") || capy_audio_ieq(codec_name, "pcm") ||
+      capy_audio_ieq(codec_name, "vorbis") ||
+      capy_audio_ieq(codec_name, "ogg-vorbis")) {
+    return 1;
+  }
+#ifdef CAPY_AUDIO_ENABLE_FLAC
+  if (capy_audio_ieq(codec_name, "flac")) {
+    return 1;
+  }
+#endif
+  return 0;
 }
 
 void capy_audio_pcm_free(struct capy_audio_pcm *pcm) {

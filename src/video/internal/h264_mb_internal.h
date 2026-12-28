@@ -19,6 +19,8 @@ static inline int h264_mb_avail(const struct h264_dec *dec, int32_t x,
          dec->cur_slice_id;
 }
 
+int h264_get_nc_luma(const struct h264_dec *dec, uint32_t mbx, uint32_t mby,
+                     int bx, int by);
 int h264_decode_residual_block(struct h264_dec *dec, struct h264_bs *bs,
                                const struct h264_slice_hdr *sh, uint32_t mbx,
                                uint32_t mby, int cat, int blk_idx, int is_cr,

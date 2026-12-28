@@ -17,12 +17,39 @@ VIDEO_TEST_SRC := tests/video/test_video_contracts.c
 VIDEO_TEST_BIN := $(BUILD_DIR)/test_video_contracts
 VIDEO_H264_TEST_SRC := tests/video/test_video_h264_containers.c tests/video/test_mp4_fragments.c
 VIDEO_H264_TEST_BIN := $(BUILD_DIR)/test_video_h264_containers
+STREAMING_TEST_SRC := tests/video/test_streaming_media.c
+STREAMING_TEST_BIN := $(BUILD_DIR)/test_streaming_media
+VP9_SRC := $(addprefix src/video/,$(CAPY_VIDEO_VP9_SRCS))
+VP9_TEST_SRC := tests/video/test_vp9_foundation.c
+VP9_TEST_BIN := $(BUILD_DIR)/test_vp9_foundation
+VP9_KF_TEST_SRC := tests/video/test_vp9_keyframe.c
+VP9_KF_TEST_BIN := $(BUILD_DIR)/test_vp9_keyframe
+VP9_INTER_TEST_SRC := tests/video/test_vp9_inter.c
+VP9_INTER_TEST_BIN := $(BUILD_DIR)/test_vp9_inter
+VP9_MP4_TEST_SRC := tests/video/test_vp9_mp4.c
+VP9_MP4_TEST_BIN := $(BUILD_DIR)/test_vp9_mp4
+VP9_PROF_TEST_SRC := tests/video/test_vp9_profiles.c
+VP9_PROF_TEST_BIN := $(BUILD_DIR)/test_vp9_profiles
+AV1_SRC := $(addprefix src/video/,$(CAPY_VIDEO_AV1_SRCS))
+AV1_TEST_SRC := tests/video/test_av1_foundation.c
+AV1_TEST_BIN := $(BUILD_DIR)/test_av1_foundation
+AV1_P2_TEST_SRC := tests/video/test_av1_phase2.c
+AV1_P2_TEST_BIN := $(BUILD_DIR)/test_av1_phase2
 OGG_SRC := src/audio/ogg_reader.c
 OGG_TEST_SRC := tests/audio/test_ogg_reader.c
 OGG_TEST_BIN := $(BUILD_DIR)/test_ogg_reader
 AAC_SRC := $(addprefix src/audio/,$(CAPY_AUDIO_AAC_SRCS))
 AAC_TEST_SRC := tests/audio/test_aac_decode.c
 AAC_TEST_BIN := $(BUILD_DIR)/test_aac_decode
+FLAC_SRC := $(addprefix src/audio/,$(CAPY_AUDIO_FLAC_SRCS))
+FLAC_TEST_SRC := tests/audio/test_flac_decode.c
+FLAC_TEST_BIN := $(BUILD_DIR)/test_flac_decode
+WEBM_VORBIS_SRC := $(addprefix src/audio/,$(CAPY_AUDIO_WEBM_VORBIS_SRCS))
+WEBM_VORBIS_TEST_SRC := tests/audio/test_webm_vorbis.c
+WEBM_VORBIS_TEST_BIN := $(BUILD_DIR)/test_webm_vorbis
+OPUS_SRC := $(addprefix src/audio/,$(CAPY_AUDIO_OPUS_SRCS))
+OPUS_TEST_SRC := tests/audio/test_opus_decode.c
+OPUS_TEST_BIN := $(BUILD_DIR)/test_opus_decode
 VORBIS_SRC := src/audio/vorbis_headers.c src/audio/vorbis_codebook.c src/audio/vorbis_setup.c src/audio/vorbis_huffman.c src/audio/vorbis_vq.c src/audio/vorbis_floor1.c src/audio/vorbis_floor1_packet.c
 VORBIS_SRC += src/audio/vorbis_residue.c
 VORBIS_SRC += src/audio/vorbis_coupling.c
@@ -100,12 +127,56 @@ $(VIDEO_H264_TEST_BIN): $(SRC) $(SRC_VIDEO) $(VIDEO_H264_TEST_SRC) src/video/cap
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/image -Isrc/video $(SRC) $(SRC_VIDEO) $(VIDEO_H264_TEST_SRC) $(LDFLAGS) -o $@
 	chmod 755 $@
 
+$(STREAMING_TEST_BIN): $(SRC) $(SRC_VIDEO) $(STREAMING_TEST_SRC) src/video/capy_video.h src/video/internal/mp4_demux.h src/video/internal/webm_demux.h src/video/internal/vp9_opus_probe.h | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/image -Isrc/video $(SRC) $(SRC_VIDEO) $(STREAMING_TEST_SRC) $(LDFLAGS) -o $@
+	chmod 755 $@
+
+$(VP9_TEST_BIN): $(VP9_SRC) src/video/vp9_bool.h src/video/vp9_header.h src/video/vp9_probs.h src/video/vp9_txfm.h src/video/vp9_intra.h src/video/vp9_tile.h src/video/video_caps.c src/video/capy_video.h $(VP9_TEST_SRC) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/image -Isrc/video $(VP9_SRC) src/video/video_caps.c $(VP9_TEST_SRC) $(LDFLAGS) -o $@
+	chmod 755 $@
+
+$(VP9_KF_TEST_BIN): $(VP9_SRC) src/video/vp9_bool.h src/video/vp9_header.h src/video/vp9_probs.h src/video/vp9_txfm.h src/video/vp9_intra.h src/video/vp9_tile.h src/video/video_caps.c src/video/capy_video.h $(VP9_KF_TEST_SRC) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/image -Isrc/video $(VP9_SRC) src/video/video_caps.c $(VP9_KF_TEST_SRC) $(LDFLAGS) -lm -o $@
+	chmod 755 $@
+
+$(VP9_INTER_TEST_BIN): $(SRC) $(SRC_VIDEO) $(VP9_SRC) $(VP9_INTER_TEST_SRC) tests/video/vp9_inter_fixtures.h src/video/vp9_decoder.h src/video/internal/vp9_dec_internal.h src/video/internal/webm_demux.h src/video/capy_video.h | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/image -Isrc/video $(SRC) $(SRC_VIDEO) $(VP9_SRC) $(VP9_INTER_TEST_SRC) $(LDFLAGS) -lm -o $@
+	chmod 755 $@
+
+$(VP9_MP4_TEST_BIN): $(SRC) $(SRC_VIDEO) $(VP9_SRC) $(VP9_MP4_TEST_SRC) tests/video/vp9_mp4_fixtures.h src/video/vp9_decoder.h src/video/internal/mp4_demux.h src/video/capy_video.h | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/image -Isrc/video $(SRC) $(SRC_VIDEO) $(VP9_SRC) $(VP9_MP4_TEST_SRC) $(LDFLAGS) -o $@
+	chmod 755 $@
+
+$(VP9_PROF_TEST_BIN): $(SRC) $(SRC_VIDEO) $(VP9_SRC) $(VP9_PROF_TEST_SRC) tests/video/vp9_profiles_fixtures.h tests/video/vp9_profiles_p3_fixtures.h src/video/vp9_decoder.h src/video/vp9_hbd.h src/video/internal/mp4_demux.h src/video/internal/webm_demux.h src/video/capy_video.h | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/image -Isrc/video $(SRC) $(SRC_VIDEO) $(VP9_SRC) $(VP9_PROF_TEST_SRC) $(LDFLAGS) -o $@
+	chmod 755 $@
+
+$(AV1_TEST_BIN): $(SRC) $(SRC_VIDEO) $(AV1_SRC) $(AV1_TEST_SRC) tests/video/av1_foundation_fixtures.h src/video/av1_obu.h src/video/internal/mp4_demux.h src/video/internal/webm_demux.h src/video/capy_video.h | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/image -Isrc/video $(SRC) $(SRC_VIDEO) $(AV1_SRC) $(AV1_TEST_SRC) $(LDFLAGS) -o $@
+	chmod 755 $@
+
+$(AV1_P2_TEST_BIN): $(SRC) $(SRC_VIDEO) $(AV1_SRC) $(AV1_P2_TEST_SRC) tests/video/av1_foundation_fixtures.h tests/video/av1_phase2_fixtures.h src/video/av1_obu.h src/video/av1_frame.h src/video/av1_entropy.h src/video/internal/mp4_demux.h src/video/internal/webm_demux.h src/video/capy_video.h | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/image -Isrc/video $(SRC) $(SRC_VIDEO) $(AV1_SRC) $(AV1_P2_TEST_SRC) $(LDFLAGS) -o $@
+	chmod 755 $@
+
 $(OGG_TEST_BIN): $(OGG_SRC) $(OGG_TEST_SRC) src/audio/internal/ogg_reader.h src/audio/capy_audio.h | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/audio $(OGG_SRC) $(OGG_TEST_SRC) $(LDFLAGS) -o $@
 	chmod 755 $@
 
-$(AAC_TEST_BIN): $(AAC_SRC) src/audio/aac_decode.h src/audio/internal/aac_tables.h src/video/mp4_demux.c src/video/mp4_audio_demux.c src/video/mp4_stream.c src/video/internal/mp4_demux.h $(AAC_TEST_SRC) | $(BUILD_DIR)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/image -Isrc/audio -Isrc/video $(AAC_SRC) src/video/mp4_demux.c src/video/mp4_audio_demux.c src/video/mp4_stream.c $(AAC_TEST_SRC) $(LDFLAGS) -o $@
+$(AAC_TEST_BIN): $(AAC_SRC) src/audio/aac_decode.h src/audio/internal/aac_tables.h src/video/mp4_demux.c src/video/mp4_audio_demux.c src/video/mp4_frag.c src/video/mp4_stream.c src/video/internal/mp4_demux.h $(AAC_TEST_SRC) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/image -Isrc/audio -Isrc/video $(AAC_SRC) src/video/mp4_demux.c src/video/mp4_audio_demux.c src/video/mp4_frag.c src/video/mp4_stream.c $(AAC_TEST_SRC) $(LDFLAGS) -o $@
+	chmod 755 $@
+
+$(FLAC_TEST_BIN): $(SRC_AUDIO) $(FLAC_SRC) src/audio/flac_decode.h src/audio/capy_audio.h $(FLAC_TEST_SRC) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -DCAPY_AUDIO_ENABLE_FLAC -Isrc/audio $(SRC_AUDIO) $(FLAC_SRC) $(FLAC_TEST_SRC) $(LDFLAGS) -o $@
+	chmod 755 $@
+
+$(WEBM_VORBIS_TEST_BIN): $(SRC_AUDIO) $(WEBM_VORBIS_SRC) src/audio/webm_vorbis.h src/audio/capy_audio.h $(WEBM_VORBIS_TEST_SRC) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/audio $(SRC_AUDIO) $(WEBM_VORBIS_SRC) $(WEBM_VORBIS_TEST_SRC) $(LDFLAGS) -o $@
+	chmod 755 $@
+
+$(OPUS_TEST_BIN): $(OPUS_SRC) src/audio/ogg_reader.c src/audio/audio.c src/audio/opus_ec.h src/audio/opus_frame.h src/audio/opus_mdct.h src/audio/opus_celt.h src/audio/opus_decode.h src/audio/internal/opus_celt_tables.h src/audio/internal/opus_math.h $(OPUS_TEST_SRC) tests/audio/opus_test_fixtures.h | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/audio $(OPUS_SRC) src/audio/ogg_reader.c src/audio/audio.c $(OPUS_TEST_SRC) $(LDFLAGS) -lm -o $@
 	chmod 755 $@
 
 $(VORBIS_TEST_BIN): $(VORBIS_SRC) $(VORBIS_TEST_SRC) src/audio/internal/vorbis_headers.h src/audio/capy_audio.h src/audio/audio.c | $(BUILD_DIR)
@@ -178,11 +249,19 @@ $(VORBIS_AUDIO_PACKET_TEST_BIN): $(VORBIS_SRC) $(VORBIS_HEADERS) tests/audio/tes
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/audio $(VORBIS_SRC) tests/audio/test_vorbis_audio_packet.c $(LDFLAGS) -o $@
 	chmod 755 $@
 
-test: $(TEST_BIN) $(AUDIO_TEST_BIN) $(VIDEO_TEST_BIN) $(VIDEO_H264_TEST_BIN) $(OGG_TEST_BIN) $(VORBIS_TEST_BIN) $(BOOK_TEST_BIN) $(SETUP_TEST_BIN) $(HUFFMAN_TEST_BIN) $(VQ_TEST_BIN) $(FLOOR1_TEST_BIN) $(FLOOR_PACKET_TEST_BIN) $(RESIDUE_TEST_BIN) $(COUPLING_TEST_BIN) $(FLOOR_GAIN_TEST_BIN) $(MAPPING_TEST_BIN) $(RESIDUE_DECODE_TEST_BIN) $(VORBIS_PACKET_TEST_BIN) $(VORBIS_WINDOW_TEST_BIN) $(VORBIS_MDCT_TEST_BIN) $(VORBIS_SYNTHESIS_TEST_BIN) $(VORBIS_AUDIO_PACKET_TEST_BIN) $(AAC_TEST_BIN)
+test: $(TEST_BIN) $(AUDIO_TEST_BIN) $(VIDEO_TEST_BIN) $(VIDEO_H264_TEST_BIN) $(STREAMING_TEST_BIN) $(VP9_TEST_BIN) $(VP9_KF_TEST_BIN) $(VP9_INTER_TEST_BIN) $(VP9_MP4_TEST_BIN) $(VP9_PROF_TEST_BIN) $(AV1_TEST_BIN) $(AV1_P2_TEST_BIN) $(OGG_TEST_BIN) $(VORBIS_TEST_BIN) $(BOOK_TEST_BIN) $(SETUP_TEST_BIN) $(HUFFMAN_TEST_BIN) $(VQ_TEST_BIN) $(FLOOR1_TEST_BIN) $(FLOOR_PACKET_TEST_BIN) $(RESIDUE_TEST_BIN) $(COUPLING_TEST_BIN) $(FLOOR_GAIN_TEST_BIN) $(MAPPING_TEST_BIN) $(RESIDUE_DECODE_TEST_BIN) $(VORBIS_PACKET_TEST_BIN) $(VORBIS_WINDOW_TEST_BIN) $(VORBIS_MDCT_TEST_BIN) $(VORBIS_SYNTHESIS_TEST_BIN) $(VORBIS_AUDIO_PACKET_TEST_BIN) $(AAC_TEST_BIN) $(FLAC_TEST_BIN) $(WEBM_VORBIS_TEST_BIN) $(OPUS_TEST_BIN)
 	$(TEST_BIN)
 	$(AUDIO_TEST_BIN)
 	$(VIDEO_TEST_BIN)
 	$(VIDEO_H264_TEST_BIN)
+	$(STREAMING_TEST_BIN)
+	$(VP9_TEST_BIN)
+	$(VP9_KF_TEST_BIN)
+	$(VP9_INTER_TEST_BIN)
+	$(VP9_MP4_TEST_BIN)
+	$(VP9_PROF_TEST_BIN)
+	$(AV1_TEST_BIN)
+	$(AV1_P2_TEST_BIN)
 	$(OGG_TEST_BIN)
 	$(VORBIS_TEST_BIN)
 	$(BOOK_TEST_BIN)
@@ -202,11 +281,17 @@ test: $(TEST_BIN) $(AUDIO_TEST_BIN) $(VIDEO_TEST_BIN) $(VIDEO_H264_TEST_BIN) $(O
 	$(VORBIS_SYNTHESIS_TEST_BIN)
 	$(VORBIS_AUDIO_PACKET_TEST_BIN)
 	$(AAC_TEST_BIN)
+	$(FLAC_TEST_BIN)
+	$(WEBM_VORBIS_TEST_BIN)
+	$(OPUS_TEST_BIN)
 
 lint:
 	$(CC) $(CPPFLAGS) $(CFLAGS) -fsyntax-only $(SRC) $(TEST_SRC)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/image -Isrc/video -fsyntax-only $(SRC_VIDEO) $(VIDEO_TEST_SRC)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/image -Isrc/video -fsyntax-only $(VIDEO_H264_TEST_SRC)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/image -Isrc/video -fsyntax-only $(STREAMING_TEST_SRC)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/image -Isrc/video -fsyntax-only $(VP9_SRC) $(VP9_TEST_SRC) $(VP9_KF_TEST_SRC) $(VP9_INTER_TEST_SRC) $(VP9_MP4_TEST_SRC) $(VP9_PROF_TEST_SRC)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/image -Isrc/video -fsyntax-only $(AV1_SRC) $(AV1_TEST_SRC) $(AV1_P2_TEST_SRC)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/audio -fsyntax-only $(SRC_AUDIO) $(AUDIO_TEST_SRC)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/audio -fsyntax-only $(OGG_SRC) $(OGG_TEST_SRC)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/audio -fsyntax-only $(VORBIS_SRC) $(VORBIS_TEST_SRC)
@@ -227,15 +312,18 @@ lint:
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/audio -fsyntax-only tests/audio/test_vorbis_synthesis.c
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/audio -fsyntax-only tests/audio/test_vorbis_audio_packet.c
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/image -Isrc/audio -Isrc/video -fsyntax-only $(AAC_SRC) $(AAC_TEST_SRC)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -DCAPY_AUDIO_ENABLE_FLAC -Isrc/audio -fsyntax-only $(SRC_AUDIO) $(FLAC_SRC) $(FLAC_TEST_SRC)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/audio -fsyntax-only $(SRC_AUDIO) $(WEBM_VORBIS_SRC) $(WEBM_VORBIS_TEST_SRC)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/audio -fsyntax-only $(OPUS_SRC) $(OPUS_TEST_SRC)
 	git -c core.whitespace=cr-at-eol diff --check
-	test "$$(tr -d '\r\n' < VERSION)" = "0.2.2"
+	test "$$(tr -d '\r\n' < VERSION)" = "0.2.3"
 
 security:
-	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/image -Isrc/audio -Isrc/video -D_FORTIFY_SOURCE=2 -fstack-protector-strong -fPIE -fsyntax-only $(SRC) $(SRC_VIDEO) $(SRC_AUDIO) $(AAC_SRC) $(OGG_SRC) $(VORBIS_SRC)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc/image -Isrc/audio -Isrc/video -D_FORTIFY_SOURCE=2 -fstack-protector-strong -fPIE -fsyntax-only $(SRC) $(SRC_VIDEO) $(VP9_SRC) $(AV1_SRC) $(SRC_AUDIO) $(AAC_SRC) $(FLAC_SRC) $(WEBM_VORBIS_SRC) $(OPUS_SRC) $(OGG_SRC) $(VORBIS_SRC)
 
 version-check:
-	test "$$(tr -d '\r\n' < VERSION)" = "0.2.2"
-	grep -q "Version: 0.2.2" README.md
+	test "$$(tr -d '\r\n' < VERSION)" = "0.2.3"
+	grep -q "Version: 0.2.3" README.md
 
 validate: lint security test version-check
 

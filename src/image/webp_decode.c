@@ -11,7 +11,9 @@ static void wp_apply_alph(const uint8_t *alph, size_t alen,
   size_t total, i;
   uint8_t *plane = 0;
   uint32_t *tmp = 0;
-  if (!alph || alen < 2u || !img || !img->pixels) return;
+  if (!alph || alen < 2u || !img || !img->pixels ||
+      img->width == 0u || img->height == 0u ||
+      (size_t)img->width > (size_t)-1 / 4u / (size_t)img->height) return;
   flags = alph[0];
   comp = flags & 0x03u;
   filt = (flags >> 2) & 0x03u;
@@ -143,9 +145,18 @@ int wp_webp_anim_info_and_frame(const uint8_t *data, size_t size,
       uint8_t flags = data[pay + 15u];
       if (decode_frame && count <= target_frame) {
         struct capy_image_rgba32 sub;
+        if (!allocator || !allocator->alloc) return CAPY_IMAGE_ERR_INVALID_ARGUMENT;
         if (!canvas) {
-          if (canvas_w == 0u || canvas_h == 0u) { canvas_w = fx + fw; canvas_h = fy + fh; }
-          if (canvas_w > lim->max_width || canvas_h > lim->max_height)
+          if (canvas_w == 0u || canvas_h == 0u) {
+            if (fx > UINT32_MAX - fw || fy > UINT32_MAX - fh)
+              return CAPY_IMAGE_ERR_CORRUPT_DATA;
+            canvas_w = fx + fw;
+            canvas_h = fy + fh;
+          }
+          if (canvas_w == 0u || canvas_h == 0u ||
+              canvas_w > lim->max_width || canvas_h > lim->max_height)
+            return CAPY_IMAGE_ERR_RESOURCE_LIMIT;
+          if ((size_t)canvas_w > (size_t)-1 / sizeof(uint32_t) / (size_t)canvas_h)
             return CAPY_IMAGE_ERR_RESOURCE_LIMIT;
           out_bytes = (size_t)canvas_w * (size_t)canvas_h * sizeof(uint32_t);
           if (out_bytes > lim->max_output_bytes) return CAPY_IMAGE_ERR_RESOURCE_LIMIT;
@@ -153,14 +164,18 @@ int wp_webp_anim_info_and_frame(const uint8_t *data, size_t size,
           if (!canvas) return CAPY_IMAGE_ERR_OUT_OF_MEMORY;
           for (size_t i = 0u; i < (size_t)canvas_w * canvas_h; ++i) canvas[i] = bg_color;
         }
+        if (csz <= 16u) { wp_free(allocator, canvas); return CAPY_IMAGE_ERR_CORRUPT_DATA; }
         rc = wp_decode_subchunks(data + pay + 16u, (size_t)csz - 16u, allocator, lim, &sub);
         if (rc != CAPY_IMAGE_OK) { wp_free(allocator, canvas); return rc; }
-        for (uint32_t y = 0u; y < sub.height && fy + y < canvas_h; ++y) {
-          for (uint32_t x = 0u; x < sub.width && fx + x < canvas_w; ++x) {
-            uint32_t sp = sub.pixels[(size_t)y * sub.width + x];
-            size_t di = (size_t)(fy + y) * canvas_w + (fx + x);
-            if (flags & 0x02u) canvas[di] = sp;
-            else wp_blend_over(&canvas[di], sp);
+        if (fx < canvas_w && fy < canvas_h) {
+          uint32_t my = canvas_h - fy, mx = canvas_w - fx;
+          for (uint32_t y = 0u; y < sub.height && y < my; ++y) {
+            for (uint32_t x = 0u; x < sub.width && x < mx; ++x) {
+              uint32_t sp = sub.pixels[(size_t)y * sub.width + x];
+              size_t di = (size_t)(fy + y) * canvas_w + (fx + x);
+              if (flags & 0x02u) canvas[di] = sp;
+              else wp_blend_over(&canvas[di], sp);
+            }
           }
         }
         capy_image_rgba32_free(&sub);
@@ -173,9 +188,10 @@ int wp_webp_anim_info_and_frame(const uint8_t *data, size_t size,
           if (out_count) *out_count = count + 1u;
           return CAPY_IMAGE_OK;
         }
-        if (flags & 0x01u) {
-          for (uint32_t y = 0u; y < fh && fy + y < canvas_h; ++y) {
-            for (uint32_t x = 0u; x < fw && fx + x < canvas_w; ++x) {
+        if ((flags & 0x01u) && fx < canvas_w && fy < canvas_h) {
+          uint32_t my = canvas_h - fy, mx = canvas_w - fx;
+          for (uint32_t y = 0u; y < fh && y < my; ++y) {
+            for (uint32_t x = 0u; x < fw && x < mx; ++x) {
               canvas[(size_t)(fy + y) * canvas_w + (fx + x)] = bg_color;
             }
           }
@@ -206,6 +222,11 @@ int capy_webp_decode_memory_limited(const uint8_t *data, size_t size,
   if (!wp_eq4(data, "RIFF") || !wp_eq4(data + 8u, "WEBP"))
     return CAPY_IMAGE_ERR_UNSUPPORTED_FORMAT;
   if (!limits) capy_image_default_limits(&def_lim);
+  /* Dispatch animated VP8X directly without relying on subchunk fallback. */
+  if (size >= 30u && wp_eq4(data + 12u, "VP8X") &&
+      wp_u32le(data + 16u) >= 10u && (data[20u] & 0x02u) != 0u) {
+    return wp_webp_anim_info_and_frame(data, size, 0u, 1, allocator, lim, out, 0, 0);
+  }
   rc = wp_decode_subchunks(data + 12u, size - 12u, allocator, lim, out);
   if (rc == CAPY_IMAGE_ERR_UNSUPPORTED_FORMAT) {
     rc = wp_webp_anim_info_and_frame(data, size, 0u, 1, allocator, lim, out, 0, 0);

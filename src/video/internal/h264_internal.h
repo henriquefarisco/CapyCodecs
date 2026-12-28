@@ -57,6 +57,10 @@ struct h264_sps {
   uint8_t matrix_coeffs; /* 1 = BT.709, 5/6 = BT.601 */
   uint32_t fps_num;
   uint32_t fps_den;
+  uint8_t has_scaling_matrix;
+  uint8_t scaling_list_present;
+  uint8_t scaling_list_4x4[6][16];
+  uint8_t scaling_list_8x8[2][64];
 };
 
 struct h264_pps {
@@ -76,6 +80,10 @@ struct h264_pps {
   uint8_t constrained_intra_pred;
   uint8_t redundant_pic_cnt_present;
   uint8_t transform_8x8_mode_flag;
+  uint8_t has_scaling_matrix;
+  uint8_t scaling_list_present;
+  uint8_t scaling_list_4x4[6][16];
+  uint8_t scaling_list_8x8[2][64];
 };
 
 struct h264_pwt {
@@ -108,6 +116,8 @@ struct h264_slice_hdr {
   int8_t alpha_c0_offset;
   int8_t beta_offset;
   int has_mmco_reset;
+  uint32_t mmco_unmark_pic_num[H264_MAX_REFS];
+  uint8_t mmco_unmark_count;
   /* Reference list modification (L0 and L1) */
   int has_ref_reorder;
   uint32_t reorder_pic_num[H264_MAX_REFS];
@@ -126,6 +136,8 @@ struct h264_mb_state {
   uint8_t is_i16x16;
   uint8_t is_ipcm;
   uint8_t is_direct;
+  uint8_t direct_8x8_mask;
+  uint8_t tx_size_8x8;
   uint8_t qp;
   uint8_t slice_id;
   uint8_t cbp;
@@ -165,6 +177,7 @@ struct h264_frame {
   int32_t poc;
   uint32_t delay_ms;
   uint32_t pic_seq;
+  uint32_t gop_id;
 };
 
 struct h264_cabac_ctx {
@@ -210,6 +223,10 @@ struct h264_dec {
   int32_t prev_poc_msb;
   uint32_t prev_poc_lsb;
   int prev_has_mmco5;
+  uint32_t gop_counter;
+  uint8_t use_scaling_matrix;
+  uint8_t scale4x4[6][16];
+  uint8_t scale8x8[2][64];
   int last_mb_qp_delta_nz;
   uint8_t cur_slice_id;
   int allocated;
@@ -296,6 +313,35 @@ void h264_avg_bi(uint8_t *dst, uint32_t stride, const uint8_t *p0,
                  const uint8_t *p1, uint32_t p_stride, int bw, int bh);
 void h264_deblock_frame(struct h264_dec *dec,
                         const struct h264_slice_hdr *sh);
+
+/* h264_tx8x8.c: High profile 8x8 transform, scaling lists, Intra_8x8 */
+void h264_fill_flat_scaling(uint8_t s4[6][16], uint8_t s8[2][64]);
+void h264_parse_scaling_list(struct h264_bs *bs, uint8_t *dst, int sz,
+                             int is_inter, int *use_default);
+void h264_apply_scaling_fallback(uint8_t s4[6][16], uint8_t s8[2][64],
+                                 int idx, int has_sps_base,
+                                 const uint8_t base4[6][16],
+                                 const uint8_t base8[2][64]);
+void h264_resolve_scaling_lists(struct h264_dec *dec,
+                                const struct h264_sps *sps,
+                                const struct h264_pps *pps);
+void h264_intra8x8_pred(uint8_t *dst, uint32_t stride, int mode, int has_top,
+                        int has_left, int has_tr, int has_tl,
+                        const uint8_t *top, const uint8_t *left, uint8_t tl);
+void h264_idct4x4_add_scaled(uint8_t *dst, uint32_t stride,
+                             const int16_t coeff[16], int32_t qp,
+                             int has_dc_override, int16_t dc_val,
+                             const uint8_t scale4[16]);
+void h264_inv_hadamard_luma_dc_scaled(int16_t coeff[16], int32_t qp, uint8_t s0);
+void h264_inv_hadamard_chroma_dc_scaled(int16_t coeff[4], int32_t qpc, uint8_t s0);
+void h264_idct8x8_add(uint8_t *dst, uint32_t stride, const int16_t coeff[64],
+                      int32_t qp, const uint8_t scale8[64]);
+uint32_t h264_cabac_tx_size_8x8(struct h264_dec *dec, uint32_t mbx, uint32_t mby);
+int h264_cabac_decode_block_8x8(struct h264_dec *dec, int16_t out_level[64],
+                                uint8_t *out_nz);
+int h264_cavlc_decode_block_8x8(struct h264_dec *dec, struct h264_bs *bs,
+                                uint32_t mbx, uint32_t mby, int q8,
+                                int16_t out_level[64], uint8_t *out_nz);
 void h264_yuv420_to_argb32(const struct h264_frame *f,
                            const struct h264_sps *sps, uint32_t *argb);
 

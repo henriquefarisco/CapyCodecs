@@ -1,5 +1,8 @@
 #include "capy_audio.h"
 #include "internal/vorbis_decode.h"
+#ifdef CAPY_AUDIO_ENABLE_FLAC
+#include "flac_decode.h"
+#endif
 
 struct capy_wav_view {
   struct capy_audio_metadata metadata;
@@ -232,6 +235,10 @@ int capy_audio_query_memory(const uint8_t *data, size_t size,
   }
   if (data && size >= 4u && wav_fourcc(data, 'O', 'g', 'g', 'S'))
     return capy_vorbis_query_memory(data, size, limits, out_metadata);
+#ifdef CAPY_AUDIO_ENABLE_FLAC
+  if (data && size >= 4u && wav_fourcc(data, 'f', 'L', 'a', 'C'))
+    return capy_flac_query_memory(data, size, limits, out_metadata);
+#endif
   rc = wav_parse(data, size, limits, &view);
   if (rc == CAPY_AUDIO_OK) {
     *out_metadata = view.metadata;
@@ -262,6 +269,11 @@ int capy_audio_decode_memory_limited(
     const struct capy_vorbis_decode_budget budget = {16u << 20, limits->max_chunks, 16000000};
     return capy_vorbis_decode_memory(data, size, allocator, limits, &budget, out);
   }
+#ifdef CAPY_AUDIO_ENABLE_FLAC
+  if (data && size >= 4u && wav_fourcc(data, 'f', 'L', 'a', 'C')) {
+    return capy_flac_decode_memory(data, size, allocator, limits, out);
+  }
+#endif
   rc = wav_parse(data, size, limits, &view);
   if (rc != CAPY_AUDIO_OK) {
     return rc;

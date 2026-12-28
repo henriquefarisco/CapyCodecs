@@ -80,8 +80,24 @@ int test_mp4_fragments(void) {
   s.video.sample_count = count;
   CHECK(mp4_get_sample(buf, 875, &s.video, 256, &sample) == CAPY_VIDEO_OK);
   CHECK(sample.offset == 872 && sample.dts_ms == 10340);
+  /* Tight quota fails atomically with RESOURCE_LIMIT / QUOTA. */
+  mp4_stream_set_limits(&s, 256u, 0u);
   CHECK(mp4_stream_feed_window(&s, buf, 875, 0) == CAPY_VIDEO_ERR_RESOURCE_LIMIT);
+  CHECK(mp4_stream_status(&s) == CAPY_VIDEO_STREAM_QUOTA);
   CHECK(s.v_frag_count == 0 && s.parse_file_offset == 0);
+  /* Default streaming pagination delivers ALL 257 samples without dropping any. */
+  video_stream(&s);
+  CHECK(mp4_stream_feed_window(&s, buf, 875, 0) == CAPY_VIDEO_OK);
+  CHECK(s.v_frag_count == 256 && s.v_res.in_moof == 1);
+  for (uint32_t i = 0u; i < 257u; ++i) {
+    CHECK(mp4_stream_next_video(&s, buf, 875, 0, &v) == CAPY_VIDEO_OK);
+    if (i == 256u) {
+      CHECK(v.file_offset == 872 && v.dts_ms == 10340 && v.pts_ms == 10330);
+    }
+  }
+  mp4_stream_set_eof(&s, 1);
+  CHECK(mp4_stream_next_video(&s, buf, 875, 0, &v) == CAPY_VIDEO_ERR_EOF);
+  CHECK(mp4_stream_status(&s) == CAPY_VIDEO_STREAM_EOF);
   /* Progressive tables fit in the first window, the payload does not. */
   mp4_stream_init(&s);
   s.header_ready = s.has_video = s.has_audio = 1;

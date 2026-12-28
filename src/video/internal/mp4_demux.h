@@ -7,12 +7,17 @@
 #define MP4_MAX_DEPTH 16u
 #define MP4_MAX_PARAM_SETS 4u
 #define MP4_STREAM_MAX_FRAG_SAMPLES 256u
+#define MP4_STREAM_DEFAULT_MAX_FRAG_SAMPLES 65536u
+#define MP4_STREAM_DEFAULT_MAX_MOOV_BYTES (16u * 1024u * 1024u)
+#define MP4_STREAM_MAX_SIDX 64u
 
 enum mp4_video_codec {
   MP4_CODEC_NONE = 0,
   MP4_CODEC_H264 = 1,
   MP4_CODEC_MJPEG = 2,
-  MP4_CODEC_UNSUPPORTED = 3
+  MP4_CODEC_UNSUPPORTED = 3,
+  MP4_CODEC_VP9 = 4,
+  MP4_CODEC_AV1 = 5
 };
 
 struct mp4_nal_slice {
@@ -45,6 +50,19 @@ struct mp4_demux {
   uint8_t nal_length_size;
   uint8_t sps_count;
   uint8_t pps_count;
+  uint8_t vp9_profile;
+  uint8_t vp9_level;
+  uint8_t vp9_bit_depth;
+  uint8_t vp9_chroma;
+  uint8_t vp9_full_range;
+  uint8_t av1_profile;
+  uint8_t av1_level;
+  uint8_t av1_bit_depth;
+  uint8_t av1_monochrome;
+  uint8_t av1_subsampling_x;
+  uint8_t av1_subsampling_y;
+  size_t av1_config_obus_off;
+  size_t av1_config_obus_len;
   struct mp4_nal_slice sps[MP4_MAX_PARAM_SETS];
   struct mp4_nal_slice pps[MP4_MAX_PARAM_SETS];
   /* Zero-copy slices into input buffer for sample tables. */
@@ -129,6 +147,32 @@ struct mp4_stream_sample {
   int64_t pts_ms;
 };
 
+struct mp4_frag_resume {
+  uint64_t parse_file_offset;
+  int in_moof;
+  uint64_t moof_file_offset;
+  uint64_t moof_end_offset;
+  size_t traf_off;       /* relative to moof_file_offset */
+  size_t traf_end;       /* relative to moof_file_offset */
+  size_t trun_pos;       /* next child inside traf, rel to moof */
+  int have_tfhd;
+  int track_matched;
+  uint64_t base_off;
+  uint64_t cur_off;
+  uint64_t dts_ts;
+  uint32_t def_dur;
+  uint32_t def_sz;
+  uint32_t def_fl;
+  int in_trun;
+  uint8_t trun_ver;
+  uint32_t trun_flags;
+  uint32_t trun_scnt;
+  uint32_t trun_si;
+  uint32_t trun_first_fl;
+  size_t trun_data_p;    /* relative to moof_file_offset */
+  uint32_t frag_total_samples;
+};
+
 struct mp4_stream {
   int header_ready;
   int has_video;
@@ -156,11 +200,27 @@ struct mp4_stream {
   uint64_t sidx_base_offset;
   uint32_t sidx_timescale;
   uint32_t sidx_count;
-  uint64_t sidx_offsets[32];
-  uint64_t sidx_pts_ms[32];
+  uint64_t sidx_offsets[MP4_STREAM_MAX_SIDX];
+  uint64_t sidx_pts_ms[MP4_STREAM_MAX_SIDX];
+  /* Additive fields for >256 samples/fragment, moov-at-back, EOF & quotas */
+  struct mp4_frag_resume v_res;
+  struct mp4_frag_resume a_res;
+  uint64_t moov_file_offset;
+  uint64_t moov_probe_offset;
+  uint64_t total_file_size;
+  int moov_at_back;
+  int at_eof;
+  int last_status;
+  uint32_t max_frag_samples;
+  uint32_t max_moov_bytes;
 };
 
 void mp4_stream_init(struct mp4_stream *s);
+void mp4_stream_set_eof(struct mp4_stream *s, int at_eof);
+void mp4_stream_set_total_size(struct mp4_stream *s, uint64_t total_size);
+void mp4_stream_set_limits(struct mp4_stream *s, uint32_t max_frag_samples,
+                           uint32_t max_moov_bytes);
+int mp4_stream_status(const struct mp4_stream *s);
 int mp4_stream_feed_window(struct mp4_stream *s, const uint8_t *win_data,
                            size_t win_len, uint64_t win_file_offset);
 int mp4_stream_next_video(struct mp4_stream *s, const uint8_t *win_data,
@@ -169,6 +229,16 @@ int mp4_stream_next_video(struct mp4_stream *s, const uint8_t *win_data,
 int mp4_stream_next_audio(struct mp4_stream *s, const uint8_t *win_data,
                           size_t win_len, uint64_t win_file_offset,
                           struct mp4_stream_sample *out);
+int mp4_stream_next_video_ex(struct mp4_stream *s,
+                             const uint8_t *moov_win, size_t moov_len,
+                             const uint8_t *media_win, size_t media_len,
+                             uint64_t media_file_offset,
+                             struct mp4_stream_sample *out);
+int mp4_stream_next_audio_ex(struct mp4_stream *s,
+                             const uint8_t *moov_win, size_t moov_len,
+                             const uint8_t *media_win, size_t media_len,
+                             uint64_t media_file_offset,
+                             struct mp4_stream_sample *out);
 int mp4_stream_seek_ms(struct mp4_stream *s, const uint8_t *hdr_data,
                        size_t hdr_len, uint64_t target_ms,
                        uint64_t *out_file_offset);
