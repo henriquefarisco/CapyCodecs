@@ -1,14 +1,14 @@
 # CapyCodecs
 
-Version: 0.2.2
+Version: 0.2.3
 
-> **Status:** `0.2.2-alpha` (abaixo da `1.0`).
+> **Status:** `0.2.3-alpha` (abaixo da `1.0`).
 
 ---
 
 ## 🇧🇷 Português
 
-**CapyCodecs** define e implementa os codecs portáteis de imagem, áudio e vídeo do ecossistema CapyOS (PNG, JPEG, WebP, QOI, WAV/PCM, Ogg/Vorbis S16LE, H.264/MP4/fMP4, AAC-LC e VP8 intra), com alocador injetado e sem acesso direto a disco, rede ou dispositivos de áudio.
+**CapyCodecs** define e implementa os codecs portáteis de imagem, áudio e vídeo do ecossistema CapyOS (PNG, JPEG, WebP/animado, QOI, WAV/PCM, Ogg/Vorbis S16LE, FLAC, WebM/Vorbis, H.264/MP4/fMP4, AAC-LC, VP8 intra, VP9 Perfis 0–3 e AV1 Fase 1–2), com alocador injetado e sem acesso direto a disco, rede ou dispositivos de áudio.
 
 ## 🇺🇸 English
 

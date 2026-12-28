@@ -595,10 +595,16 @@ int main(void) {
       fail++; fprintf(stderr, "webm vp9 probe fail\n");
     }
     heap.used = 0u;
+#ifdef CAPYOS_HAVE_CAPYCODECS_VP9
+    if (capy_video_decode_frame(webm, wlen, 0u, &alloc, 0, &f0) == CAPY_VIDEO_OK) {
+      fail++; fprintf(stderr, "webm vp9 invalid dummy check fail\n");
+    }
+#else
     if (capy_video_decode_frame(webm, wlen, 0u, &alloc, 0, &f0) !=
         CAPY_VIDEO_ERR_UNSUPPORTED_FORMAT) {
       fail++; fprintf(stderr, "webm vp9 unsupported check fail\n");
     }
+#endif
 
     wlen = build_webm(webm, "V_MJPEG", test_fixture_jpeg_1x1_rgb,
                       sizeof(test_fixture_jpeg_1x1_rgb));
@@ -664,12 +670,12 @@ int main(void) {
         capy_video_frame_free(&f0);
       }
 
-      /* Inter-frame (bit 0 = 1) must fail cleanly as unsupported. */
+      /* Orphan inter-frame (bit 0 = 1) with no prior keyframe must fail closed. */
       wlen = build_webm(webm, "V_VP8", k_vp8_pframe, sizeof(k_vp8_pframe));
       heap.used = 0u;
-      if (capy_video_decode_frame(webm, wlen, 0u, &alloc, 0, &f0) !=
-          CAPY_VIDEO_ERR_UNSUPPORTED_FORMAT) {
-        fail++; fprintf(stderr, "webm vp8 pframe reject fail\n");
+      if (capy_video_decode_frame(webm, wlen, 0u, &alloc, 0, &f0) == CAPY_VIDEO_OK) {
+        fail++; fprintf(stderr, "webm vp8 orphan pframe reject fail\n");
+        capy_video_frame_free(&f0);
       }
 
       /* Truncated VP8 keyframe must fail cleanly without OOB read. */

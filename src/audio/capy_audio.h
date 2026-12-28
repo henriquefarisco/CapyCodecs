@@ -16,6 +16,7 @@
 #define CAPY_AUDIO_FEATURE_PER_CALL_LIMITS 0x00000008u
 #define CAPY_AUDIO_FEATURE_METADATA 0x00000010u
 #define CAPY_AUDIO_FEATURE_OGG_VORBIS_DECODE 0x00000020u
+#define CAPY_AUDIO_FEATURE_FLAC_DECODE 0x00000040u
 
 enum capy_audio_error {
   CAPY_AUDIO_OK = 0,
@@ -30,7 +31,9 @@ enum capy_audio_error {
 enum capy_audio_container {
   CAPY_AUDIO_CONTAINER_UNKNOWN = 0,
   CAPY_AUDIO_CONTAINER_WAV = 1,
-  CAPY_AUDIO_CONTAINER_OGG_VORBIS = 2
+  CAPY_AUDIO_CONTAINER_OGG_VORBIS = 2,
+  CAPY_AUDIO_CONTAINER_FLAC = 3,
+  CAPY_AUDIO_CONTAINER_WEBM_VORBIS = 4
 };
 
 enum capy_audio_sample_format {
@@ -93,6 +96,7 @@ int capy_audio_decode_memory_limited(
     const struct capy_audio_limits *limits, struct capy_audio_pcm *out);
 const char *capy_audio_strerror(enum capy_audio_error error);
 const char *capy_audio_sample_format_name(enum capy_audio_sample_format format);
+int capy_audio_codec_supported(const char *codec_name);
 void capy_audio_pcm_free(struct capy_audio_pcm *pcm);
 
 #endif

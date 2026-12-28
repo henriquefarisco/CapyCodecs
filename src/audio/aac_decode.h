@@ -72,6 +72,7 @@ struct capy_aac_dec {
   struct capy_aac_ics ics[2];
 };
 
+int capy_aac_codec_supported(void);
 int capy_aac_init(struct capy_aac_dec *dec, uint32_t sample_rate,
                   uint8_t channels);
 int capy_aac_decode_frame(struct capy_aac_dec *dec, const uint8_t *frame,

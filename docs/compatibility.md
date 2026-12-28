@@ -5,6 +5,16 @@ consumed by CapyOS via a future `gui/codecs/` adapter (image) and
 audio adapter (audio/video, Etapa 10). CapyCodecs modules must
 remain portable codec cores with no CapyOS kernel dependency.
 
+## Image & Video additions (`0.2.3`, 2026-12-28)
+
+- Extends `capy-codec-image` v2 with animated WebP support.
+- Extends `capy-codec-audio` v1 with FLAC and WebM/Vorbis decoders (plus Opus
+  skeleton/CELT probe; Phase 3 tables remain gated pending license approval).
+- Extends `capy-codec-video` v1 with VP9 Profiles 0–3 (`8/10/12-bit`,
+  `4:2:0`/`4:2:2`/`4:4:4`) and AV1 Phase 1–2 (`av1_obu`, `av1_entropy`,
+  `av1_frame` — zero kernel footprint; `canPlayType` stays `0` until Phase 3
+  pixel reconstruction).
+
 ## Image & Video additions (`0.2.0`, 2026-12-10)
 
 - `capy-codec-image` v2 (`src/image/`) adds `CAPY_IMAGE_FORMAT_GIF` /

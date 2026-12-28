@@ -30,8 +30,14 @@ static inline int mp4_eq4(const uint8_t *p, const char *s) {
          p[2] == (uint8_t)s[2] && p[3] == (uint8_t)s[3];
 }
 
+#define MP4_MAX_TOP_BOXES 65536u
+
 int mp4_read_box_internal(const uint8_t *data, size_t pos, size_t end,
                           struct mp4_box *out);
+int mp4_read_box_status_internal(const uint8_t *data, size_t pos, size_t end,
+                                 struct mp4_box *out,
+                                 uint64_t *out_declared_size);
+int mp4_ms_to_ts_internal(uint64_t ms, uint32_t scale, uint64_t *out);
 void mp4_reset_internal(struct mp4_demux *m);
 void mp4_parse_mvex_internal(const uint8_t *data, size_t off, size_t len,
                              struct mp4_demux *m);
@@ -57,5 +63,17 @@ int mp4_parse_trak_internal(const uint8_t *data, size_t off, size_t len,
                             unsigned int depth, struct mp4_demux *cand);
 int mp4_parse_audio_trak_internal(const uint8_t *data, size_t off, size_t len,
                                   struct mp4_audio_demux *out);
+
+void mp4_zero_bytes_internal(void *dst, size_t n);
+int mp4_stream_fail_internal(struct mp4_stream *s, int err, int status);
+void mp4_parse_sidx_internal(const uint8_t *buf, size_t off, size_t len,
+                             uint64_t box_end_file_off, struct mp4_stream *s);
+void mp4_sync_parse_offset_internal(struct mp4_stream *s);
+int mp4_advance_track_frag_internal(struct mp4_stream *s, const uint8_t *win,
+                                    size_t win_len, uint64_t win_file_off,
+                                    const struct mp4_demux *m,
+                                    struct mp4_frag_resume *res,
+                                    struct mp4_stream_sample *cache,
+                                    uint32_t *out_count, uint32_t *out_cursor);
 
 #endif /* CAPY_CODECS_MP4_INTERNAL_H */

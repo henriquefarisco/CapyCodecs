@@ -224,14 +224,15 @@ int mp4_parse_audio_memory(const uint8_t *data, size_t size,
                            uint32_t max_samples, struct mp4_audio_demux *out) {
   size_t pos = 0u, mvex_off = 0u, mvex_len = 0u;
   struct mp4_box top;
-  int found = 0, boxes = 0;
+  int found = 0;
+  uint32_t boxes = 0u;
   struct mp4_demux tmp;
   uint32_t mvhd_ts = 1000u;
   if (!data || !out || size < 12u) return CAPY_VIDEO_ERR_INVALID_ARGUMENT;
   out->sample_count = 0u;
   out->has_fragments = 0;
   out->mvhd_timescale = 1000u;
-  while (boxes < 256 && mp4_read_box_internal(data, pos, size, &top)) {
+  while (boxes < MP4_MAX_TOP_BOXES && mp4_read_box_internal(data, pos, size, &top)) {
     if (mp4_eq4(top.type, "moov")) {
       size_t mpos = top.payload_off, mend = top.payload_off + top.payload_len;
       struct mp4_box mb;

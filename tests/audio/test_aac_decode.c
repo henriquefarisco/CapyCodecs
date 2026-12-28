@@ -167,6 +167,7 @@ int main(void) {
 
   rc = capy_aac_init(NULL, 44100u, 1u);
   if (rc == CAPY_AAC_OK) return fail("init(NULL) must fail", rc);
+  if (capy_aac_codec_supported() != 1) return fail("aac_codec_supported must be 1", 0);
   rc = capy_aac_init(&dec, 12345u, 1u);
   if (rc == CAPY_AAC_OK) return fail("unsupported sample_rate must fail", rc);
   rc = capy_aac_init(&dec, 44100u, 0u);

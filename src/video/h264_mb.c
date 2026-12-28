@@ -1,7 +1,7 @@
 #include "internal/h264_mb_internal.h"
 
-static int get_nc_luma(const struct h264_dec *dec, uint32_t mbx, uint32_t mby,
-                       int bx, int by) {
+int h264_get_nc_luma(const struct h264_dec *dec, uint32_t mbx, uint32_t mby,
+                     int bx, int by) {
   int avail_a = 0, avail_b = 0, na = 0, nb = 0;
   if (bx > 0) {
     avail_a = 1;
@@ -71,9 +71,9 @@ int h264_decode_residual_block(struct h264_dec *dec, struct h264_bs *bs,
   }
   {
     int nC = -1;
-    if (cat == 0) nC = get_nc_luma(dec, mbx, mby, 0, 0);
+    if (cat == 0) nC = h264_get_nc_luma(dec, mbx, mby, 0, 0);
     else if (cat == 1 || cat == 2)
-      nC = get_nc_luma(dec, mbx, mby, blk_idx & 3, blk_idx >> 2);
+      nC = h264_get_nc_luma(dec, mbx, mby, blk_idx & 3, blk_idx >> 2);
     else if (cat == 4)
       nC = get_nc_chroma(dec, mbx, mby, is_cr, blk_idx & 1, blk_idx >> 1);
     return h264_cavlc_decode_block(bs, nC, max_coeff, coeff, nz);
@@ -85,7 +85,10 @@ int h264_decode_chroma_residual(struct h264_dec *dec, struct h264_bs *bs,
                                   uint32_t mbx, uint32_t mby, int cbp_chroma,
                                   int32_t qp_y) {
   struct h264_mb_state *mb = &dec->mbs[mby * dec->mb_w + mbx];
-  int32_t qpc = (int32_t)h264_chroma_qp(qp_y, dec->active_pps->chroma_qp_index_offset);
+  int32_t qpc_cb = (int32_t)h264_chroma_qp(qp_y, dec->active_pps->chroma_qp_index_offset);
+  int32_t qpc_cr = (int32_t)h264_chroma_qp(qp_y, dec->active_pps->second_chroma_qp_index_offset);
+  int s_cb = mb->is_intra ? 1 : 4;
+  int s_cr = mb->is_intra ? 2 : 5;
   int16_t dc_cb[16], dc_cr[16];
   int rc, i;
 
@@ -96,8 +99,13 @@ int h264_decode_chroma_residual(struct h264_dec *dec, struct h264_bs *bs,
   if (rc != CAPY_VIDEO_OK) return rc;
   rc = h264_decode_residual_block(dec, bs, sh, mbx, mby, 3, 0, 1, 4, dc_cr, 0);
   if (rc != CAPY_VIDEO_OK) return rc;
-  h264_inv_hadamard_chroma_dc(dc_cb, qpc);
-  h264_inv_hadamard_chroma_dc(dc_cr, qpc);
+  if (dec->use_scaling_matrix) {
+    h264_inv_hadamard_chroma_dc_scaled(dc_cb, qpc_cb, dec->scale4x4[s_cb][0]);
+    h264_inv_hadamard_chroma_dc_scaled(dc_cr, qpc_cr, dec->scale4x4[s_cr][0]);
+  } else {
+    h264_inv_hadamard_chroma_dc(dc_cb, qpc_cb);
+    h264_inv_hadamard_chroma_dc(dc_cr, qpc_cr);
+  }
 
   for (i = 0; i < 4; ++i) {
     int bx = i & 1, by = i >> 1;
@@ -112,7 +120,12 @@ int h264_decode_chroma_residual(struct h264_dec *dec, struct h264_bs *bs,
     if (nz > 0u || dc_cb[i] != 0) {
       uint8_t *dst = dec->cur.cb + (mby * 8u + (uint32_t)by * 4u) * dec->uv_w +
                      mbx * 8u + (uint32_t)bx * 4u;
-      h264_idct4x4_add(dst, dec->uv_w, ac, qpc, 1, dc_cb[i]);
+      if (dec->use_scaling_matrix) {
+        h264_idct4x4_add_scaled(dst, dec->uv_w, ac, qpc_cb, 1, dc_cb[i],
+                                dec->scale4x4[s_cb]);
+      } else {
+        h264_idct4x4_add(dst, dec->uv_w, ac, qpc_cb, 1, dc_cb[i]);
+      }
     }
   }
   for (i = 0; i < 4; ++i) {
@@ -128,7 +141,12 @@ int h264_decode_chroma_residual(struct h264_dec *dec, struct h264_bs *bs,
     if (nz > 0u || dc_cr[i] != 0) {
       uint8_t *dst = dec->cur.cr + (mby * 8u + (uint32_t)by * 4u) * dec->uv_w +
                      mbx * 8u + (uint32_t)bx * 4u;
-      h264_idct4x4_add(dst, dec->uv_w, ac, qpc, 1, dc_cr[i]);
+      if (dec->use_scaling_matrix) {
+        h264_idct4x4_add_scaled(dst, dec->uv_w, ac, qpc_cr, 1, dc_cr[i],
+                                dec->scale4x4[s_cr]);
+      } else {
+        h264_idct4x4_add(dst, dec->uv_w, ac, qpc_cr, 1, dc_cr[i]);
+      }
     }
   }
   return CAPY_VIDEO_OK;

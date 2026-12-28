@@ -1,9 +1,11 @@
 #include "internal/mp4_internal.h"
 
-int mp4_read_box_internal(const uint8_t *data, size_t pos, size_t end,
-                          struct mp4_box *out) {
+int mp4_read_box_status_internal(const uint8_t *data, size_t pos, size_t end,
+                                 struct mp4_box *out,
+                                 uint64_t *out_declared_size) {
   uint64_t bsz;
   size_t hdr = 8u;
+  if (out_declared_size) *out_declared_size = 0u;
   if (pos > end || end - pos < 8u) return 0;
   bsz = (uint64_t)mp4_u32be(data + pos);
   out->type[0] = data[pos + 4u];
@@ -12,19 +14,40 @@ int mp4_read_box_internal(const uint8_t *data, size_t pos, size_t end,
   out->type[3] = data[pos + 7u];
   if (bsz == 0u) {
     bsz = (uint64_t)(end - pos);
+    if (out_declared_size) *out_declared_size = 0u;
   } else if (bsz == 1u) {
     if (end - pos < 16u) return 0;
     bsz = mp4_u64be(data + pos + 8u);
     hdr = 16u;
-    if (bsz < 16u) return 0;
+    if (bsz < 16u) return -1;
+    if (out_declared_size) *out_declared_size = bsz;
   } else if (bsz < 8u) {
-    return 0;
+    return -1;
+  } else if (out_declared_size) {
+    *out_declared_size = bsz;
   }
   if (bsz > (uint64_t)(end - pos)) return 0;
   out->box_off = pos;
   out->payload_off = pos + hdr;
   out->payload_len = (size_t)bsz - hdr;
   out->next_off = pos + (size_t)bsz;
+  return 1;
+}
+
+int mp4_read_box_internal(const uint8_t *data, size_t pos, size_t end,
+                          struct mp4_box *out) {
+  return mp4_read_box_status_internal(data, pos, end, out, 0) == 1;
+}
+
+int mp4_ms_to_ts_internal(uint64_t ms, uint32_t scale, uint64_t *out) {
+  uint64_t sec, rem, frac;
+  if (!out || scale == 0u) return 0;
+  sec = ms / 1000u;
+  rem = ms % 1000u;
+  if (sec > UINT64_MAX / (uint64_t)scale) return 0;
+  frac = (rem * (uint64_t)scale) / 1000u;
+  if (sec * (uint64_t)scale > UINT64_MAX - frac) return 0;
+  *out = sec * (uint64_t)scale + frac;
   return 1;
 }
 
@@ -45,6 +68,19 @@ void mp4_reset_internal(struct mp4_demux *m) {
   m->nal_length_size = 4u;
   m->sps_count = 0u;
   m->pps_count = 0u;
+  m->vp9_profile = 0u;
+  m->vp9_level = 0u;
+  m->vp9_bit_depth = 0u;
+  m->vp9_chroma = 0u;
+  m->vp9_full_range = 0u;
+  m->av1_profile = 0u;
+  m->av1_level = 0u;
+  m->av1_bit_depth = 0u;
+  m->av1_monochrome = 0u;
+  m->av1_subsampling_x = 0u;
+  m->av1_subsampling_y = 0u;
+  m->av1_config_obus_off = 0u;
+  m->av1_config_obus_len = 0u;
   for (i = 0u; i < MP4_MAX_PARAM_SETS; ++i) {
     m->sps[i].offset = 0u;
     m->sps[i].size = 0u;
@@ -146,6 +182,70 @@ static int mp4_parse_avcc(const uint8_t *data, size_t off, size_t len,
   return CAPY_VIDEO_OK;
 }
 
+#ifdef CAPYOS_HAVE_CAPYCODECS_VP9
+static int mp4_parse_vpcc(const uint8_t *data, size_t off, size_t len,
+                          struct mp4_demux *m) {
+  uint8_t ver, profile, level, bit_depth, chroma, full_range;
+  uint16_t init_sz;
+  if (len < 12u) return CAPY_VIDEO_ERR_CORRUPT_DATA;
+  ver = data[off];
+  if (ver == 1u) {
+    profile = data[off + 4u];
+    level = data[off + 5u];
+    bit_depth = (uint8_t)(data[off + 6u] >> 4);
+    chroma = (uint8_t)((data[off + 6u] >> 1) & 0x07u);
+    full_range = (uint8_t)(data[off + 6u] & 0x01u);
+    init_sz = mp4_u16be(data + off + 10u);
+  } else if (ver == 0u) {
+    profile = data[off + 4u];
+    level = data[off + 5u];
+    bit_depth = data[off + 6u];
+    chroma = data[off + 8u];
+    full_range = 0u;
+    init_sz = mp4_u16be(data + off + 10u);
+  } else {
+    return CAPY_VIDEO_ERR_UNSUPPORTED_FORMAT;
+  }
+  m->vp9_profile = profile;
+  m->vp9_level = level;
+  m->vp9_bit_depth = bit_depth;
+  m->vp9_chroma = chroma;
+  m->vp9_full_range = full_range;
+  if (init_sz != 0u ||
+      !((profile == 0u && bit_depth == 8u && chroma <= 1u) ||
+        (profile == 1u && bit_depth == 8u && chroma <= 3u) ||
+        (profile == 2u && (bit_depth == 10u || bit_depth == 12u) && chroma <= 1u) ||
+        (profile == 3u && (bit_depth == 10u || bit_depth == 12u) && chroma <= 3u))) {
+    return CAPY_VIDEO_ERR_UNSUPPORTED_FORMAT;
+  }
+  return CAPY_VIDEO_OK;
+}
+#endif
+
+static int mp4_parse_av1c(const uint8_t *data, size_t off, size_t len,
+                          struct mp4_demux *m) {
+  uint8_t b0, b1, b2, high_bd, twelve;
+  if (len < 4u) return CAPY_VIDEO_ERR_CORRUPT_DATA;
+  b0 = data[off];
+  if ((b0 & 0x80u) == 0u || (b0 & 0x7Fu) != 1u) {
+    return CAPY_VIDEO_ERR_UNSUPPORTED_FORMAT;
+  }
+  b1 = data[off + 1u];
+  b2 = data[off + 2u];
+  high_bd = (uint8_t)((b2 >> 6) & 1u);
+  twelve = (uint8_t)((b2 >> 5) & 1u);
+  if (twelve && !high_bd) return CAPY_VIDEO_ERR_CORRUPT_DATA;
+  m->av1_profile = (uint8_t)((b1 >> 5) & 0x07u);
+  m->av1_level = (uint8_t)(b1 & 0x1Fu);
+  m->av1_bit_depth = high_bd ? (twelve ? 12u : 10u) : 8u;
+  m->av1_monochrome = (uint8_t)((b2 >> 4) & 1u);
+  m->av1_subsampling_x = (uint8_t)((b2 >> 3) & 1u);
+  m->av1_subsampling_y = (uint8_t)((b2 >> 2) & 1u);
+  m->av1_config_obus_off = (len > 4u) ? (off + 4u) : 0u;
+  m->av1_config_obus_len = (len > 4u) ? (len - 4u) : 0u;
+  return CAPY_VIDEO_OK;
+}
+
 static int mp4_esds_is_jpeg(const uint8_t *data, size_t off, size_t len) {
   size_t pos = 4u;
   while (pos + 2u < len) {
@@ -199,6 +299,42 @@ static void mp4_parse_stsd(const uint8_t *data, size_t off, size_t len,
     while (mp4_read_box_internal(data, cpos, cend, &child)) {
       if (mp4_eq4(child.type, "avcC")) {
         (void)mp4_parse_avcc(data, child.payload_off, child.payload_len, m);
+        break;
+      }
+      if (child.next_off <= cpos) break;
+      cpos = child.next_off;
+    }
+  } else if (mp4_eq4(entry.type, "vp09")) {
+    m->codec = MP4_CODEC_UNSUPPORTED;
+#ifdef CAPYOS_HAVE_CAPYCODECS_VP9
+    {
+      size_t cpos = entry.payload_off + 78u;
+      size_t cend = entry.payload_off + entry.payload_len;
+      struct mp4_box child;
+      while (mp4_read_box_internal(data, cpos, cend, &child)) {
+        if (mp4_eq4(child.type, "vpcC")) {
+          if (mp4_parse_vpcc(data, child.payload_off, child.payload_len, m) ==
+              CAPY_VIDEO_OK) {
+            m->codec = MP4_CODEC_VP9;
+          }
+          break;
+        }
+        if (child.next_off <= cpos) break;
+        cpos = child.next_off;
+      }
+    }
+#endif
+  } else if (mp4_eq4(entry.type, "av01")) {
+    size_t cpos = entry.payload_off + 78u;
+    size_t cend = entry.payload_off + entry.payload_len;
+    struct mp4_box child;
+    m->codec = MP4_CODEC_UNSUPPORTED;
+    while (mp4_read_box_internal(data, cpos, cend, &child)) {
+      if (mp4_eq4(child.type, "av1C")) {
+        if (mp4_parse_av1c(data, child.payload_off, child.payload_len, m) ==
+            CAPY_VIDEO_OK) {
+          m->codec = MP4_CODEC_AV1;
+        }
         break;
       }
       if (child.next_off <= cpos) break;
@@ -449,7 +585,7 @@ int mp4_timestamps_internal(const struct mp4_demux *m, uint64_t dts, int64_t cto
                             uint64_t *dts_ms, int64_t *pts_ms) {
   uint32_t scale = m->timescale ? m->timescale : 1000u;
   uint64_t pts = dts, scaled;
-  uint64_t start = (uint64_t)m->elst_media_time;
+  uint64_t start = m->elst_media_time > 0 ? (uint64_t)m->elst_media_time : 0u;
   if (cto < 0) {
     uint64_t delta = (uint64_t)(-cto); /* cto is at most 32 bits. */
     pts = pts > delta ? pts - delta : 0u;
@@ -505,14 +641,15 @@ int mp4_detect_memory(const uint8_t *data, size_t size,
   int saw_ftyp = 0, boxes = 0;
   if (!data || size < 12u) return CAPY_VIDEO_ERR_UNSUPPORTED_FORMAT;
   if (out_codec) *out_codec = MP4_CODEC_NONE;
-  while (boxes < 32 && mp4_read_box_internal(data, pos, size, &b)) {
+  while (boxes < 64 && mp4_read_box_internal(data, pos, size, &b)) {
     if (mp4_eq4(b.type, "ftyp") || mp4_eq4(b.type, "styp") ||
         mp4_eq4(b.type, "moov")) {
       saw_ftyp = 1;
       break;
     }
     if (!mp4_eq4(b.type, "free") && !mp4_eq4(b.type, "skip") &&
-        !mp4_eq4(b.type, "wide") && !mp4_eq4(b.type, "mdat")) {
+        !mp4_eq4(b.type, "wide") && !mp4_eq4(b.type, "mdat") &&
+        !mp4_eq4(b.type, "uuid") && !mp4_eq4(b.type, "pdin")) {
       break;
     }
     if (b.next_off <= pos) break;
@@ -532,11 +669,12 @@ int mp4_parse_memory(const uint8_t *data, size_t size, uint32_t max_frames,
                      struct mp4_demux *out) {
   size_t pos = 0u, mvex_off = 0u, mvex_len = 0u;
   struct mp4_box top;
-  int found_video = 0, boxes = 0;
+  int found_video = 0;
+  uint32_t boxes = 0u;
   uint32_t mvhd_ts = 1000u;
   if (!data || !out || size < 12u) return CAPY_VIDEO_ERR_INVALID_ARGUMENT;
   mp4_reset_internal(out);
-  while (boxes < 256 && mp4_read_box_internal(data, pos, size, &top)) {
+  while (boxes < MP4_MAX_TOP_BOXES && mp4_read_box_internal(data, pos, size, &top)) {
     if (mp4_eq4(top.type, "moov")) {
       size_t mpos = top.payload_off, mend = top.payload_off + top.payload_len;
       struct mp4_box mb;

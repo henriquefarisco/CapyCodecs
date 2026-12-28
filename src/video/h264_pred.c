@@ -540,6 +540,7 @@ void h264_deblock_frame(struct h264_dec *dec, const struct h264_slice_hdr *sh) {
           if (sh->disable_deblocking_idc == 2u && mp->slice_id != mq->slice_id)
             continue;
         } else {
+          if (mq->tx_size_8x8 && (edge & 1)) continue;
           mp = mq;
         }
         qp_av = ((int)mp->qp + (int)mq->qp + 1) >> 1;
@@ -566,13 +567,19 @@ void h264_deblock_frame(struct h264_dec *dec, const struct h264_slice_hdr *sh) {
             int iac = h264_clip_i32(qpc + a_off, 0, 51);
             int ibc = h264_clip_i32(qpc + b_off, 0, 51);
             int tc0c = (bs < 4) ? (int)k_db_tc0[iac][bs - 1] : 0;
+            int qr_p = (int)h264_chroma_qp(mp->qp, dec->active_pps->second_chroma_qp_index_offset);
+            int qr_q = (int)h264_chroma_qp(mq->qp, dec->active_pps->second_chroma_qp_index_offset);
+            int qrc = (qr_p + qr_q + 1) >> 1;
+            int iar = h264_clip_i32(qrc + a_off, 0, 51);
+            int ibr = h264_clip_i32(qrc + b_off, 0, 51);
+            int tc0r = (bs < 4) ? (int)k_db_tc0[iar][bs - 1] : 0;
             uint32_t cx = mbx * 8u + (uint32_t)(edge >> 1) * 4u;
             for (k = 0; k < 2; ++k) {
               uint32_t cy = mby * 8u + (uint32_t)b * 2u + (uint32_t)k;
               deblock_edge_chroma(dec->cur.cb + cy * dec->uv_w + cx, 1, bs,
                                   (int)k_db_alpha[iac], (int)k_db_beta[ibc], tc0c);
               deblock_edge_chroma(dec->cur.cr + cy * dec->uv_w + cx, 1, bs,
-                                  (int)k_db_alpha[iac], (int)k_db_beta[ibc], tc0c);
+                                  (int)k_db_alpha[iar], (int)k_db_beta[ibr], tc0r);
             }
           }
         }
@@ -587,6 +594,7 @@ void h264_deblock_frame(struct h264_dec *dec, const struct h264_slice_hdr *sh) {
           if (sh->disable_deblocking_idc == 2u && mp->slice_id != mq->slice_id)
             continue;
         } else {
+          if (mq->tx_size_8x8 && (edge & 1)) continue;
           mp = mq;
         }
         qp_av = ((int)mp->qp + (int)mq->qp + 1) >> 1;
@@ -614,6 +622,12 @@ void h264_deblock_frame(struct h264_dec *dec, const struct h264_slice_hdr *sh) {
             int iac = h264_clip_i32(qpc + a_off, 0, 51);
             int ibc = h264_clip_i32(qpc + b_off, 0, 51);
             int tc0c = (bs < 4) ? (int)k_db_tc0[iac][bs - 1] : 0;
+            int qr_p = (int)h264_chroma_qp(mp->qp, dec->active_pps->second_chroma_qp_index_offset);
+            int qr_q = (int)h264_chroma_qp(mq->qp, dec->active_pps->second_chroma_qp_index_offset);
+            int qrc = (qr_p + qr_q + 1) >> 1;
+            int iar = h264_clip_i32(qrc + a_off, 0, 51);
+            int ibr = h264_clip_i32(qrc + b_off, 0, 51);
+            int tc0r = (bs < 4) ? (int)k_db_tc0[iar][bs - 1] : 0;
             uint32_t cy = mby * 8u + (uint32_t)(edge >> 1) * 4u;
             for (k = 0; k < 2; ++k) {
               uint32_t cx = mbx * 8u + (uint32_t)b * 2u + (uint32_t)k;
@@ -621,8 +635,8 @@ void h264_deblock_frame(struct h264_dec *dec, const struct h264_slice_hdr *sh) {
                                   (int)dec->uv_w, bs, (int)k_db_alpha[iac],
                                   (int)k_db_beta[ibc], tc0c);
               deblock_edge_chroma(dec->cur.cr + cy * dec->uv_w + cx,
-                                  (int)dec->uv_w, bs, (int)k_db_alpha[iac],
-                                  (int)k_db_beta[ibc], tc0c);
+                                  (int)dec->uv_w, bs, (int)k_db_alpha[iar],
+                                  (int)k_db_beta[ibr], tc0r);
             }
           }
         }

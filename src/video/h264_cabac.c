@@ -322,8 +322,10 @@ static int cabac_neighbor_ref_nz(const struct h264_dec *dec, uint32_t mbx,
   {
     const struct h264_mb_state *m =
         &dec->mbs[(uint32_t)tmby * dec->mb_w + (uint32_t)tmbx];
-    if (m->is_intra || m->is_direct || m->is_skip) return 0;
-    return m->ref_idx[list][((by >> 1) << 1) | (bx >> 1)] > 0 ? 1 : 0;
+    int p8 = ((by >> 1) << 1) | (bx >> 1);
+    if (m->is_intra || m->is_direct || m->is_skip ||
+        (m->direct_8x8_mask & (uint8_t)(1u << p8)) != 0u) return 0;
+    return m->ref_idx[list][p8] > 0 ? 1 : 0;
   }
 }
 
@@ -356,8 +358,10 @@ static uint32_t cabac_neighbor_mvd(const struct h264_dec *dec, uint32_t mbx,
   {
     const struct h264_mb_state *m =
         &dec->mbs[(uint32_t)tmby * dec->mb_w + (uint32_t)tmbx];
-    if (m->is_intra || m->is_skip || m->is_direct) return 0u;
-    if (m->ref_idx[list][((by >> 1) << 1) | (bx >> 1)] < 0) return 0u;
+    int p8 = ((by >> 1) << 1) | (bx >> 1);
+    if (m->is_intra || m->is_skip || m->is_direct ||
+        (m->direct_8x8_mask & (uint8_t)(1u << p8)) != 0u) return 0u;
+    if (m->ref_idx[list][p8] < 0) return 0u;
     return comp ? (uint32_t)m->mvd_y[list][by * 4 + bx]
                 : (uint32_t)m->mvd_x[list][by * 4 + bx];
   }

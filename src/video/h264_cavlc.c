@@ -425,7 +425,7 @@ void h264_inv_hadamard_luma_dc(int16_t coeff[16], int32_t qp) {
   for (i = 0; i < 16; ++i) {
     int32_t val;
     if (qp >= 36) {
-      val = (f[i] * v0) << (qdiv - 2);
+      val = (int32_t)((uint32_t)(f[i] * v0) << (qdiv - 2));
     } else {
       val = h264_asr(f[i] * 16 * v0 + (1 << (5 - qdiv)), 6 - qdiv);
     }

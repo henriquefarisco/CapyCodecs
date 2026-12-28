@@ -71,6 +71,12 @@ static void test_abi_and_defaults(void) {
   EXPECT(capy_audio_strerror(CAPY_AUDIO_ERR_CORRUPT_DATA)[0] != '\0');
   EXPECT(capy_audio_strerror((enum capy_audio_error)-99)[0] != '\0');
   EXPECT(capy_audio_sample_format_name(CAPY_AUDIO_SAMPLE_S16_LE)[0] == 's');
+  EXPECT(capy_audio_codec_supported("wav") == 1);
+  EXPECT(capy_audio_codec_supported("pcm") == 1);
+  EXPECT(capy_audio_codec_supported("vorbis") == 1);
+  EXPECT(capy_audio_codec_supported("ogg-vorbis") == 1);
+  EXPECT(capy_audio_codec_supported("opus") == 0);
+  EXPECT(capy_audio_codec_supported("mp3") == 0);
 }
 
 static void test_query_decode_and_free(void) {

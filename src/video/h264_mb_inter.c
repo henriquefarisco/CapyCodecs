@@ -357,7 +357,8 @@ void h264_decode_b_direct_mb(struct h264_dec *dec,
 
 static int decode_inter_residual(struct h264_dec *dec, struct h264_bs *bs,
                                  const struct h264_slice_hdr *sh,
-                                 uint32_t mbx, uint32_t mby, int32_t *cur_qp) {
+                                 uint32_t mbx, uint32_t mby, int can_8x8,
+                                 int32_t *cur_qp) {
   struct h264_mb_state *mb = &dec->mbs[mby * dec->mb_w + mbx];
   int cabac = (int)dec->active_pps->entropy_coding_mode;
   uint8_t cbp, cbp_luma, cbp_chroma;
@@ -374,6 +375,11 @@ static int decode_inter_residual(struct h264_dec *dec, struct h264_bs *bs,
   cbp_chroma = cbp >> 4;
   mb->cbp_luma = cbp_luma;
   mb->cbp_chroma = cbp_chroma;
+  if (cbp_luma != 0u && dec->active_pps->transform_8x8_mode_flag && can_8x8) {
+    mb->tx_size_8x8 = (uint8_t)(cabac ? h264_cabac_tx_size_8x8(dec, mbx, mby)
+                                      : h264_bs_read_u1(bs));
+    if (!cabac && bs->error) return CAPY_VIDEO_ERR_TRUNCATED_DATA;
+  }
   if (cbp != 0u) {
     int32_t qd = cabac ? h264_cabac_mb_qp_delta(dec) : h264_bs_read_se(bs);
     if (!cabac && bs->error) return CAPY_VIDEO_ERR_TRUNCATED_DATA;
@@ -383,7 +389,37 @@ static int decode_inter_residual(struct h264_dec *dec, struct h264_bs *bs,
   }
   mb->qp = (uint8_t)*cur_qp;
 
-  for (i = 0; i < 16; ++i) {
+  if (mb->tx_size_8x8) {
+    int q8;
+    for (q8 = 0; q8 < 4; ++q8) {
+      if (cbp_luma & (1u << q8)) {
+        int qx = q8 & 1, qy = q8 >> 1;
+        int bx = qx * 2, by = qy * 2;
+        int16_t coeff[64];
+        uint8_t nz = 0u;
+        if (cabac) {
+          rc = h264_cabac_decode_block_8x8(dec, coeff, &nz);
+          if (rc != CAPY_VIDEO_OK) return rc;
+          mb->nz_y[by * 4 + bx] = nz;
+          mb->nz_y[by * 4 + bx + 1] = nz;
+          mb->nz_y[(by + 1) * 4 + bx] = nz;
+          mb->nz_y[(by + 1) * 4 + bx + 1] = nz;
+          mb->cbf_y[by * 4 + bx] = (nz > 0u) ? 1u : 0u;
+          mb->cbf_y[by * 4 + bx + 1] = (nz > 0u) ? 1u : 0u;
+          mb->cbf_y[(by + 1) * 4 + bx] = (nz > 0u) ? 1u : 0u;
+          mb->cbf_y[(by + 1) * 4 + bx + 1] = (nz > 0u) ? 1u : 0u;
+        } else {
+          rc = h264_cavlc_decode_block_8x8(dec, bs, mbx, mby, q8, coeff, &nz);
+          if (rc != CAPY_VIDEO_OK) return rc;
+        }
+        if (nz > 0u) {
+          uint8_t *dst = dec->cur.y + (mby * 16u + (uint32_t)qy * 8u) * dec->pic_w +
+                         mbx * 16u + (uint32_t)qx * 8u;
+          h264_idct8x8_add(dst, dec->pic_w, coeff, *cur_qp, dec->scale8x8[1]);
+        }
+      }
+    }
+  } else for (i = 0; i < 16; ++i) {
     int bx = (int)k_blk_bx[i], by = (int)k_blk_by[i];
     if (cbp_luma & (1u << (i >> 2))) {
       int16_t coeff[16];
@@ -395,7 +431,12 @@ static int decode_inter_residual(struct h264_dec *dec, struct h264_bs *bs,
       if (nz > 0u) {
         uint8_t *dst = dec->cur.y + (mby * 16u + (uint32_t)by * 4u) * dec->pic_w +
                        mbx * 16u + (uint32_t)bx * 4u;
-        h264_idct4x4_add(dst, dec->pic_w, coeff, *cur_qp, 0, 0);
+        if (dec->use_scaling_matrix) {
+          h264_idct4x4_add_scaled(dst, dec->pic_w, coeff, *cur_qp, 0, 0,
+                                  dec->scale4x4[3]);
+        } else {
+          h264_idct4x4_add(dst, dec->pic_w, coeff, *cur_qp, 0, 0);
+        }
       }
     }
   }
@@ -435,6 +476,7 @@ int h264_decode_mb_p(struct h264_dec *dec, struct h264_bs *bs,
   int cabac = (int)dec->active_pps->entropy_coding_mode;
   uint16_t mask = 0u;
   int8_t refs[4] = {0, 0, 0, 0};
+  int can_8x8 = 1;
 
   if (ptype == 0u) {
     int16_t pmx = 0, pmy = 0, mx, my, dx, dy;
@@ -478,6 +520,7 @@ int h264_decode_mb_p(struct h264_dec *dec, struct h264_bs *bs,
       sub_type[s] = cabac ? h264_cabac_sub_mb_type(&dec->cabac, H264_SLICE_P)
                           : h264_bs_read_ue(bs);
       if ((!cabac && bs->error) || sub_type[s] > 3u) return CAPY_VIDEO_ERR_CORRUPT_DATA;
+      if (sub_type[s] != 0u) can_8x8 = 0;
     }
     if (ptype == 3u) {
       for (s = 0; s < 4; ++s) {
@@ -508,7 +551,7 @@ int h264_decode_mb_p(struct h264_dec *dec, struct h264_bs *bs,
       }
     }
   }
-  return decode_inter_residual(dec, bs, sh, mbx, mby, cur_qp);
+  return decode_inter_residual(dec, bs, sh, mbx, mby, can_8x8, cur_qp);
 }
 
 int h264_decode_mb_b(struct h264_dec *dec, struct h264_bs *bs,
@@ -523,7 +566,8 @@ int h264_decode_mb_b(struct h264_dec *dec, struct h264_bs *bs,
 
   if (btype == 0u) {
     h264_decode_b_direct_mb(dec, sh, mbx, mby, 0);
-    return decode_inter_residual(dec, bs, sh, mbx, mby, cur_qp);
+    return decode_inter_residual(dec, bs, sh, mbx, mby,
+                                 dec->active_sps->direct_8x8_inference != 0u, cur_qp);
   }
   for (list = 0; list < 2; ++list) {
     for (p = 0; p < 4; ++p) ref[list][p] = -1;
@@ -543,6 +587,10 @@ int h264_decode_mb_b(struct h264_dec *dec, struct h264_bs *bs,
           int by = (npart == 2 && is_h) ? (p * 2) : 0;
           ref[list][p] = read_ref_idx(dec, bs, sh, mbx, mby, mask[list], list, bx, by);
           h264_fill_mv_rect(mb, &mask[list], list, bx, by, bw4, bh4, ref[list][p], 0, 0, 0u, 0u);
+        } else {
+          int bx = (npart == 2 && !is_h) ? (p * 2) : 0;
+          int by = (npart == 2 && is_h) ? (p * 2) : 0;
+          h264_fill_mv_rect(mb, &mask[list], list, bx, by, bw4, bh4, -1, 0, 0, 0u, 0u);
         }
       }
     }
@@ -563,6 +611,10 @@ int h264_decode_mb_b(struct h264_dec *dec, struct h264_bs *bs,
           if (!cabac && bs->error) return CAPY_VIDEO_ERR_TRUNCATED_DATA;
           h264_fill_mv_rect(mb, &mask[list], list, bx, by, bw4, bh4, ref[list][p],
                        mvx[list][p], mvy[list][p], ax, ay);
+        } else {
+          int bx = (npart == 2 && !is_h) ? (p * 2) : 0;
+          int by = (npart == 2 && is_h) ? (p * 2) : 0;
+          h264_fill_mv_rect(mb, &mask[list], list, bx, by, bw4, bh4, -1, 0, 0, 0u, 0u);
         }
       }
     }
@@ -573,7 +625,7 @@ int h264_decode_mb_b(struct h264_dec *dec, struct h264_bs *bs,
                    ref[0][p], mvx[0][p], mvy[0][p],
                    ref[1][p], mvx[1][p], mvy[1][p]);
     }
-    return decode_inter_residual(dec, bs, sh, mbx, mby, cur_qp);
+    return decode_inter_residual(dec, bs, sh, mbx, mby, 1, cur_qp);
   }
 
   /* btype == 22: B_8x8 */
@@ -581,6 +633,7 @@ int h264_decode_mb_b(struct h264_dec *dec, struct h264_bs *bs,
     uint32_t sub_type[4];
     int8_t sr[2][4];
     int16_t smx[2][4][4], smy[2][4][4];
+    int can_8x8 = 1;
     for (list = 0; list < 2; ++list) {
       for (s = 0; s < 4; ++s) sr[list][s] = -1;
     }
@@ -590,6 +643,10 @@ int h264_decode_mb_b(struct h264_dec *dec, struct h264_bs *bs,
       sub_type[s] = cabac ? h264_cabac_sub_mb_type(&dec->cabac, H264_SLICE_B)
                           : h264_bs_read_ue(bs);
       if ((!cabac && bs->error) || sub_type[s] > 12u) return CAPY_VIDEO_ERR_CORRUPT_DATA;
+      if (sub_type[s] > 3u ||
+          (sub_type[s] == 0u && !dec->active_sps->direct_8x8_inference)) {
+        can_8x8 = 0;
+      }
     }
     for (list = 0; list < 2; ++list) {
       for (s = 0; s < 4; ++s) {
@@ -604,6 +661,7 @@ int h264_decode_mb_b(struct h264_dec *dec, struct h264_bs *bs,
     for (s = 0; s < 4; ++s) {
       if (sub_type[s] == 0u) {
         int qx = s & 1, qy = s >> 1;
+        mb->direct_8x8_mask |= (uint8_t)(1u << s);
         derive_b_direct_8x8(dec, sh, mbx, mby, qx, qy,
                             &sr[0][s], &smx[0][s][0], &smy[0][s][0],
                             &sr[1][s], &smx[1][s][0], &smy[1][s][0]);
@@ -617,7 +675,12 @@ int h264_decode_mb_b(struct h264_dec *dec, struct h264_bs *bs,
         int pf = k_b_sub_info[st][0], cnt = k_b_sub_info[st][1];
         int bw4 = k_b_sub_info[st][2], bh4 = k_b_sub_info[st][3];
         int sbx = (s & 1) * 2, sby = (s >> 1) * 2;
-        if (!(pf & (1u << list))) continue;
+        if (!(pf & (1u << list))) {
+          if (st != 0u) {
+            h264_fill_mv_rect(mb, &mask[list], list, sbx, sby, 2, 2, -1, 0, 0, 0u, 0u);
+          }
+          continue;
+        }
         for (p = 0; p < cnt; ++p) {
           int px = sbx + ((bw4 == 1 && bh4 == 2) ? p : (cnt == 4 ? (p & 1) : 0));
           int py = sby + ((bw4 == 2 && bh4 == 1) ? p : (cnt == 4 ? (p >> 1) : 0));
@@ -647,6 +710,6 @@ int h264_decode_mb_b(struct h264_dec *dec, struct h264_bs *bs,
                      sr[1][s], smx[1][s][p], smy[1][s][p]);
       }
     }
-    return decode_inter_residual(dec, bs, sh, mbx, mby, cur_qp);
+    return decode_inter_residual(dec, bs, sh, mbx, mby, can_8x8, cur_qp);
   }
 }

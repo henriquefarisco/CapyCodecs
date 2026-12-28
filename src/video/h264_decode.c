@@ -228,6 +228,7 @@ static void store_dpb_frame(struct h264_dec *dec, const struct h264_slice_hdr *s
 
   if (dec->dpb_cap == 0u) return;
   if (sh->nal_unit_type == H264_NAL_IDR_SLICE || sh->has_mmco_reset) {
+    dec->gop_counter++;
     for (i = 0u; i < dec->dpb_cap; ++i) {
       dec->dpb[i].is_ref = 0;
       if (!dec->dpb[i].output_pending) dec->dpb[i].valid = 0;
@@ -235,8 +236,26 @@ static void store_dpb_frame(struct h264_dec *dec, const struct h264_slice_hdr *s
   }
   if (!is_ref && !mark_pending) return;
 
+  /* ITU-T H.264 §8.2.5.4.1 MMCO=1: unmark specified short-term references
+   * before applying sliding window / storing the current picture. */
+  if (is_ref && sh->mmco_unmark_count > 0u) {
+    uint32_t k;
+    for (k = 0u; k < (uint32_t)sh->mmco_unmark_count; ++k) {
+      uint32_t want = sh->mmco_unmark_pic_num[k];
+      for (i = 0u; i < dec->dpb_cap; ++i) {
+        if (dec->dpb[i].valid && dec->dpb[i].is_ref &&
+            dec->dpb[i].frame_num == want) {
+          dec->dpb[i].is_ref = 0;
+          if (!dec->dpb[i].output_pending) dec->dpb[i].valid = 0;
+          break;
+        }
+      }
+    }
+  }
+
   /* ITU-T H.264 §8.2.5.3 sliding window for reference frames */
-  if (is_ref && dec->active_sps && dec->active_sps->max_num_ref_frames > 0u) {
+  if (is_ref && sh->mmco_unmark_count == 0u &&
+      dec->active_sps && dec->active_sps->max_num_ref_frames > 0u) {
     uint32_t max_r = (uint32_t)dec->active_sps->max_num_ref_frames;
     uint32_t ref_cnt = 0u;
     for (i = 0u; i < dec->dpb_cap; ++i) {
@@ -291,6 +310,7 @@ static void store_dpb_frame(struct h264_dec *dec, const struct h264_slice_hdr *s
   dec->dpb[slot].poc = sh->pic_order_cnt;
   dec->dpb[slot].delay_ms = delay_ms;
   dec->dpb[slot].pic_seq = ++dec->pic_seq_counter;
+  dec->dpb[slot].gop_id = dec->gop_counter;
   dec->dpb[slot].age = ++dec->frame_counter;
   if (is_ref) {
     if (dec->active_sps && dec->active_sps->poc_type == 0u) {
@@ -309,8 +329,10 @@ static struct h264_frame *pick_lowest_poc_pending(struct h264_dec *dec,
   for (i = 0u; i < dec->dpb_cap; ++i) {
     if (dec->dpb[i].valid && dec->dpb[i].output_pending) {
       cnt++;
-      if (!best || dec->dpb[i].poc < best->poc ||
-          (dec->dpb[i].poc == best->poc && dec->dpb[i].pic_seq < best->pic_seq)) {
+      if (!best || dec->dpb[i].gop_id < best->gop_id ||
+          (dec->dpb[i].gop_id == best->gop_id &&
+           (dec->dpb[i].poc < best->poc ||
+            (dec->dpb[i].poc == best->poc && dec->dpb[i].pic_seq < best->pic_seq)))) {
         best = &dec->dpb[i];
       }
     }
@@ -421,6 +443,7 @@ static int decode_slice_nal(struct h264_dec *dec, const uint8_t *nal,
   if (rc != CAPY_VIDEO_OK) return rc;
   dec->active_sps = sps;
   dec->active_pps = pps;
+  h264_resolve_scaling_lists(dec, sps, pps);
   rc = alloc_dec_buffers(dec, sps, alloc, lim, need_refs);
   if (rc != CAPY_VIDEO_OK) return rc;
 
